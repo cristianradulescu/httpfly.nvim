@@ -14,8 +14,19 @@
 # @name Get
 < {%
   local cmd = require("cmd")
-  local result = cmd.exec("./generate-token.sh")
-  client.global:set("auth_token", (result.stdout or ""):gsub("%s+$", ""))
+  -- cmd.exec returns nil and the reason when the command can't start or
+  -- runs past its timeout (the second argument, in seconds, 10 if left
+  -- out), and a result with a non-zero status when the command fails.
+  -- error() then stops the request from being sent and shows why.
+  local result, err = cmd.exec("./generate-token.sh", 30)
+  if not result then
+    error("generate-token.sh: " .. err, 0)
+  end
+  if result.status ~= 0 then
+    local stderr = result.stderr:gsub("%s+$", "")
+    error(("generate-token.sh exited with %d: %s"):format(result.status, stderr), 0)
+  end
+  client.global:set("auth_token", (result.stdout:gsub("%s+$", "")))
 %}
 GET http://localhost:8080/bearer HTTP/1.1
 Authorization: Bearer {{auth_token}}

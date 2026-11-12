@@ -1,0 +1,322 @@
+# Script recipes: small, self-contained scripts for the things you most
+# often want one for -- printing parts of a response while debugging,
+# branching on the status code, checking a response, reading headers,
+# coping with a body that isn't JSON, refusing to send a request whose
+# token is missing or expired, saving a response only when it succeeded,
+# logging every response to a file, taking a CSRF token from an HTML page,
+# and walking through a paged API one send at a time. docs/scripting.md's
+# "Recipes" section walks through the same scripts.
+#
+# Files the scripts write (saved responses, the response log) go under
+# .httpfly/, next to the state file, which is kept out of git.
+#
+# Run `make httpbin-up` first. print(...) output shows up in the result
+# pane's "stderr" section. A failed check shows up as a script error under
+# the response it belongs to.
+#
+# The variables set here start with "recipes_" so they don't collide with
+# 3_scripting.http's, which shares the same .httpfly/state.json.
+
+###
+# @name DebugPrint
+GET http://localhost:8080/json HTTP/1.1
+
+> {%
+  local json = require("json")
+
+  -- Numbers and strings print as they are. :HttpSendAll collects every
+  -- script's output into one stderr section, so a "[Name]" prefix tells
+  -- you which request a line came from.
+  print("[DebugPrint] status:", response.status)
+  print("[DebugPrint] content type:", response.headers["Content-Type"][1])
+
+  -- Every header, sorted by name (pairs() visits them in no fixed order).
+  local names = {}
+  for name in pairs(response.headers) do
+    table.insert(names, name)
+  end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    print(("  %-32s %s"):format(name, table.concat(response.headers[name], ", ")))
+  end
+
+  -- A field deep inside the body, and a loop over an array.
+  local data = json.decode(response.body)
+  print("[DebugPrint] title:", data.slideshow.title)
+  for i, slide in ipairs(data.slideshow.slides) do
+    print(("  slide %d: %s"):format(i, slide.title))
+  end
+
+  -- print() shows a table as "table: 0x...". Encode it to see what's in it:
+  -- json.encode for one line, an encoder with an indent for several (it
+  -- writes to stderr, like print). Both write < > & as < > &.
+  print("[DebugPrint] first slide:", json.encode(data.slideshow.slides[1]))
+  local encoder = json.new_encoder(io.stderr)
+  encoder:set_indent("", "  ")
+  encoder:encode(data.slideshow.slides[2])
+%}
+
+###
+# @name StatusBranching
+# Change code (200, 401, 404, 503, ...) and send again to take each branch.
+@code = 401
+GET http://localhost:8080/status/{{code}} HTTP/1.1
+
+> {%
+  local status = response.status
+  if status >= 200 and status < 300 then
+    print("[StatusBranching] ok:", status)
+  elseif status == 401 or status == 403 then
+    -- Forget the rejected token, so Profile below refuses to send it
+    -- again until Login has fetched a new one.
+    client.global:set("recipes_token", "")
+    print("[StatusBranching] not authorized: send Login again")
+  elseif status == 404 then
+    print("[StatusBranching] not found: check the id in the URL")
+  else
+    -- Anything else is unexpected. error() flags the response with a
+    -- script error (the 0 leaves the script's line number out of it).
+    error(("unexpected status %d"):format(status), 0)
+  end
+%}
+
+###
+# @name Assertions
+GET http://localhost:8080/json HTTP/1.1
+
+> {%
+  local json = require("json")
+
+  -- assert() stops at the first failed check. Collecting them and failing
+  -- once reports every one. Change an expected value to see it fail.
+  local failures = {}
+  local function check(ok, message)
+    if not ok then
+      table.insert(failures, message)
+    end
+  end
+
+  check(response.status == 200, "status is " .. response.status .. ", expected 200")
+  local content_type = (response.headers["Content-Type"] or {})[1] or ""
+  check(content_type:find("application/json", 1, true), "content type is " .. content_type)
+
+  local data = json.decode(response.body) or {}
+  local show = data.slideshow or {}
+  check(show.author == "Yours Truly", "author is " .. tostring(show.author))
+  check(#(show.slides or {}) == 2, "expected 2 slides, got " .. #(show.slides or {}))
+
+  if #failures > 0 then
+    error(#failures .. " check(s) failed:\n  " .. table.concat(failures, "\n  "), 0)
+  end
+  print("[Assertions] all checks passed")
+%}
+
+###
+# @name Login
+# httpbin's /anything echoes the request body back under "json", standing in
+# for a real login endpoint that answers {"access_token": ..., "expires_in": ...}.
+POST http://localhost:8080/anything HTTP/1.1
+Content-Type: application/json
+
+{"access_token": "{{$uuid}}", "expires_in": 300}
+
+> {%
+  local json = require("json")
+  if response.status ~= 200 then
+    error("login failed with " .. response.status .. ": " .. response.body, 0)
+  end
+  local data = json.decode(response.body).json
+  client.global:set("recipes_token", data.access_token)
+  -- Remember when the token runs out, so Profile can refuse to send it
+  -- after that instead of getting a 401.
+  local expires_at = os.time() + data.expires_in
+  client.global:set("recipes_token_expires_at", expires_at)
+  print("[Login] token valid until", os.date("%H:%M:%S", expires_at))
+%}
+
+###
+# @name Profile
+# Isn't sent, with an error saying why, until Login has run, and once its
+# token has expired. Run :HttpSessionClear, then send this one on its own,
+# to see it.
+< {%
+  local token = client.global:get("recipes_token")
+  if token == nil or token == "" then
+    error("no token yet: send Login first", 0)
+  end
+  local expires_at = tonumber(client.global:get("recipes_token_expires_at") or "")
+  if expires_at and os.time() >= expires_at then
+    error("token expired: send Login again", 0)
+  end
+%}
+GET http://localhost:8080/bearer HTTP/1.1
+Authorization: Bearer {{recipes_token}}
+
+> {%
+  local data = require("json").decode(response.body)
+  print("[Profile] authenticated:", data.authenticated)
+%}
+
+###
+# @name ResponseHeaders
+GET http://localhost:8080/response-headers?X-Request-ID=req-{{$randomInt}}&Set-Cookie=session=abc&Set-Cookie=theme=dark HTTP/1.1
+
+> {%
+  -- Header names arrive in Go's canonical form, whatever case the server
+  -- used: X-Request-ID comes back as "X-Request-Id". This looks a header
+  -- up in any case and returns its values (an empty list if it's absent).
+  local function header(name)
+    name = name:lower()
+    for key, values in pairs(response.headers) do
+      if key:lower() == name then
+        return values
+      end
+    end
+    return {}
+  end
+
+  local request_id = header("X-Request-ID")[1]
+  print("[ResponseHeaders] request id:", request_id)
+  if request_id then
+    client.global:set("recipes_last_request_id", request_id)
+  end
+
+  -- A header sent more than once is one entry with several values.
+  for _, cookie in ipairs(header("Set-Cookie")) do
+    local name, value = cookie:match("^([^=]+)=([^;]*)")
+    print("  cookie:", name, value)
+  end
+%}
+
+###
+# @name NotJson
+GET http://localhost:8080/html HTTP/1.1
+
+> {%
+  -- json.decode doesn't raise on a body that isn't JSON (an HTML error
+  -- page from a proxy, an empty 204): it returns nil and the reason.
+  local data, err = require("json").decode(response.body)
+  if not data then
+    print("[NotJson] not JSON (" .. err .. "), body starts with:")
+    print("  " .. response.body:sub(1, 60):gsub("%s+", " "))
+    return
+  end
+  print("[NotJson] decoded fine")
+%}
+
+###
+# @name SaveOnSuccess
+# httpbin's /anything echoes this body back under "json", standing in for an
+# API that answers with an order.
+POST http://localhost:8080/anything HTTP/1.1
+Content-Type: application/json
+
+{"order": {"id": "A-{{$randomInt}}", "total": 42.5}}
+
+> {%
+  if response.status ~= 200 then
+    print("[SaveOnSuccess] not saved: status " .. response.status)
+    return
+  end
+  local json = require("json")
+  local order = json.decode(response.body).json.order
+
+  -- The file is named after a value from the response, so keep only
+  -- characters that are safe in a file name: no "/", so it can't end up
+  -- outside the folder.
+  local name = tostring(order.id):gsub("[^%w%._%-]", "_")
+  local dir = ".httpfly/saved"
+  -- No preloaded module creates a directory, so ask the shell to.
+  require("cmd").exec("mkdir -p " .. dir)
+  local path = dir .. "/order-" .. name .. ".json"
+  -- write_file returns an error message instead of raising one.
+  local err = require("ioutil").write_file(path, json.encode(order))
+  if err then
+    error("could not save " .. path .. ": " .. err, 0)
+  end
+  print("[SaveOnSuccess] saved " .. path)
+%}
+
+###
+# @name LogResponse
+# Appends one line per send to .httpfly/responses.log: watch it with
+# `tail -f .httpfly/responses.log` while you work.
+GET http://localhost:8080/get HTTP/1.1
+
+> {%
+  require("cmd").exec("mkdir -p .httpfly")
+  local log = assert(io.open(".httpfly/responses.log", "a"))
+  log:write(("%s  %-12s %d  %6d bytes\n"):format(
+    os.date("%Y-%m-%d %H:%M:%S"), "LogResponse", response.status, #response.body))
+  log:close()
+  print("[LogResponse] logged to .httpfly/responses.log")
+%}
+
+###
+# @name LoginForm
+# httpbin's /base64 answers with whatever the URL encodes, standing in for a
+# login page. This one decodes to:
+#   <form method="post" action="/login"><input type="hidden"
+#   name="csrf_token" value="f3a9c2e1b7d4"><input name="user"></form>
+GET http://localhost:8080/base64/PGZvcm0gbWV0aG9kPSJwb3N0IiBhY3Rpb249Ii9sb2dpbiI-PGlucHV0IHR5cGU9ImhpZGRlbiIgbmFtZT0iY3NyZl90b2tlbiIgdmFsdWU9ImYzYTljMmUxYjdkNCI-PGlucHV0IG5hbWU9InVzZXIiPjwvZm9ybT4= HTTP/1.1
+
+> {%
+  -- Find the <input> named csrf_token and take its value, whichever order
+  -- the attributes come in.
+  local function input_value(html, wanted)
+    for tag in html:gmatch("<input[^>]*>") do
+      if tag:match('name="([^"]*)"') == wanted then
+        return tag:match('value="([^"]*)"')
+      end
+    end
+  end
+
+  local token = input_value(response.body, "csrf_token")
+  if not token then
+    error("no csrf_token field in the page", 0)
+  end
+  client.global:set("recipes_csrf_token", token)
+  print("[LoginForm] csrf token:", token)
+%}
+
+###
+# @name SubmitForm
+# Sends the token LoginForm found, both ways servers usually expect it: as a
+# header and as a form field. httpbin echoes both back.
+POST http://localhost:8080/anything HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+X-CSRF-Token: {{recipes_csrf_token}}
+
+csrf_token={{recipes_csrf_token}}&user=ada
+
+> {%
+  local data = require("json").decode(response.body)
+  print("[SubmitForm] header:", data.headers["X-Csrf-Token"])
+  print("[SubmitForm] field:", data.form.csrf_token)
+%}
+
+###
+# @name ListPage
+# One page per send: send it again for the next page. httpbin's /anything
+# echoes the query back under "args", standing in for an API that answers
+# {"page": 2, "total_pages": 3, "items": [...]}.
+< {%
+  -- Start at page 1 the first time, and again after the last page.
+  local page = client.global:get("recipes_page")
+  if page == nil or page == "" then
+    client.global:set("recipes_page", "1")
+  end
+%}
+GET http://localhost:8080/anything/items?page={{recipes_page}}&total_pages=3 HTTP/1.1
+
+> {%
+  local args = require("json").decode(response.body).args
+  local page, total = tonumber(args.page), tonumber(args.total_pages)
+  print(("[ListPage] page %d of %d"):format(page, total))
+  if page < total then
+    client.global:set("recipes_page", page + 1)
+  else
+    client.global:set("recipes_page", "")
+    print("[ListPage] that was the last page: the next send starts over")
+  end
+%}

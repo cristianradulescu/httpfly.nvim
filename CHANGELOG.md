@@ -27,6 +27,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (redirect hops, proxy, DNS, connect, TLS handshake, request sent,
   response, error). The new `verbose = true` plugin option passes `-v`
   and shows the trace in the result pane.
+- Scripting docs: recipes for debug printing (fields, sorted headers,
+  indented JSON), branching on the status code, checking a response,
+  refusing to send without a valid or unexpired token, reading a header
+  in any case, handling a body that isn't JSON, saving a response only
+  when it succeeded, logging every response to a file, taking a CSRF
+  token (and session cookie) from an HTML page, and fetching a paged API
+  one page per send. Also what happens when a script fails, and the
+  gotchas of the `json` module, `ioutil.write_file` and header name case.
+  They run against httpbin in the new
+  `docs/examples/10_script_recipes.http`.
 
 - Multiline URLs: indented lines starting with `/`, `?` or `&` right after
   the request line are appended to its URL, JetBrains HTTP Client style,
