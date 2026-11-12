@@ -21,8 +21,8 @@ GET http://localhost:8080/uuid HTTP/1.1
 
 - `< {% ... %}` — a **pre-request** script, placed before the request line.
 - `> {% ... %}` — a **post-request** script, placed after the headers/body.
-- The opening line must be exactly `< {%` or `> {%`; the block ends at a
-  line that's exactly `%}`. Everything in between is passed to Lua as-is
+- The opening line is `< {%` or `> {%` (the space is optional: `<{%` and
+  `>{%` work too); the block ends at a line that's exactly `%}`. Everything in between is passed to Lua as-is
   (indentation preserved).
 - `# @lang lua` is implied and doesn't need to be written; any other value
   is a warning and falls back to Lua, since it's the only language

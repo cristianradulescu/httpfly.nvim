@@ -15,7 +15,7 @@ import (
 // require guessing intent.
 //
 // A body containing one of httpfly's own "< path/to/file" file references
-// (see internal/parser's spliceFileReferences) is reconstructed from
+// (see internal/parser's resolveBody) is reconstructed from
 // req.RawBody -- not req.Body -- specifically so the file is referenced by
 // path in the generated command ("--data-binary @path", or "-F" per part
 // for a multipart body) rather than the fully-resolved, byte-spliced

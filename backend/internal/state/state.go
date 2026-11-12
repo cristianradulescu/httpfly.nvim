@@ -39,6 +39,11 @@ func Load(dir, envName string) (map[string]string, error) {
 // directory and environment name, read-modify-writing the state file so
 // other environments' buckets are left untouched. It creates Dir if it
 // doesn't exist yet.
+//
+// The new contents go to a temporary file in Dir that's then renamed over
+// the state file, so a concurrent reader (the plugin's :HttpEnvVars, or
+// another httpfly run) sees either the old file or the new one, never a
+// truncated or half-written one.
 func Save(dir, envName string, vars map[string]string) error {
 	buckets, err := readBuckets(dir)
 	if err != nil {
@@ -58,7 +63,38 @@ func Save(dir, envName string, vars map[string]string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(stateDir, FileName), data, 0o600)
+	return writeFileAtomic(filepath.Join(stateDir, FileName), data)
+}
+
+// writeFileAtomic writes data to path via a 0600 temporary file in the same
+// directory (a rename is only atomic within one filesystem) and a rename,
+// removing the temporary file again if anything fails before the rename.
+func writeFileAtomic(path string, data []byte) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+	// CreateTemp already uses 0600; Chmod keeps that true regardless of
+	// how it's implemented.
+	if err = tmp.Chmod(0o600); err != nil {
+		return err
+	}
+	if _, err = tmp.Write(data); err != nil {
+		return err
+	}
+	if err = tmp.Sync(); err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func readBuckets(dir string) (map[string]map[string]string, error) {

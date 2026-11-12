@@ -58,7 +58,7 @@ func IsUndefinedVariableIssue(issue Issue) bool {
 	return strings.HasPrefix(issue.Message, undefinedVariablePrefix)
 }
 
-// missingFilePrefix is how a spliceFileReferences read-failure Issue's
+// missingFilePrefix is how a resolveBody read-failure Issue's
 // Message always starts, so IsMissingFileIssue can recognize one without a
 // dedicated field on Issue -- mirrors undefinedVariablePrefix above.
 const missingFilePrefix = "could not read file "
@@ -78,60 +78,132 @@ func IsMissingFileIssue(issue Issue) bool {
 // splice in verbatim, JetBrains HTTP Client style: "< path/to/file".
 var fileReferencePattern = regexp.MustCompile(`^<\s+(\S.*)$`)
 
-// spliceFileReferences replaces every line in body that reads
-// "< path/to/file" with that file's raw bytes, so a request can send a
-// file's exact content -- a raw binary upload (the whole body is one such
-// line), or one part of a multipart body -- without a pre-request script
-// reading it in by hand. A relative path resolves against the process's
-// current working directory, same as everything else httpfly reads from
-// disk (os.ReadFile's own default; there's no separate ".http file's own
-// directory" rule here -- see the config-dir precedent in CLAUDE.md).
+// resolveBody interpolates a request's raw body against vars and replaces
+// every line that reads "< path/to/file" with that file's raw bytes, so a
+// request can send a file's exact content -- a raw binary upload (the
+// whole body is one such line), or one part of a multipart body -- without
+// a pre-request script reading it in by hand. A relative path resolves
+// against the process's current working directory, same as everything
+// else httpfly reads from disk (os.ReadFile's own default; there's no
+// separate ".http file's own directory" rule here -- see the config-dir
+// precedent in CLAUDE.md).
+//
+// Only a reference line written in rawBody itself counts. The body is
+// split into reference lines and the runs of ordinary lines between them
+// *before* anything is interpolated: a run is interpolated as a whole, and
+// of a reference line only its path is (so "< ./{{name}}.png" works). Text
+// that comes from a variable's value is therefore never taken for a
+// reference -- a response-derived token that happens to contain a
+// "< /etc/hostname" line is sent as that text, not as the file -- and a
+// spliced file's bytes are never scanned for "{{" or "<" either.
+//
+// With multipart set (a multipart/* Content-Type), line endings are
+// normalized to CRLF (see toCRLF) before splitting and again in each
+// interpolated run, never in a file's bytes; a reference line keeps its
+// own "\r" so the boundary after a spliced part stays correctly
+// terminated.
 //
 // A file that can't be read is a warning, not a hard error: a pre-request
 // script might still create it before the request is actually sent --
 // see IsMissingFileIssue, which lets a caller escalate this the same way
-// IsUndefinedVariableIssue already is.
+// IsUndefinedVariableIssue already is. A path that still has an
+// unresolved placeholder isn't probed at all; the undefined-variable (or
+// cycle) issue already explains it.
 //
 // With read == false, nothing is spliced: each referenced file is only
 // checked to be openable (same warning if not) and the "< path" line is
-// left in place. That's the parse-time (Analyze/validate) mode -- it
-// reports the same issues without reading a possibly large file whose
-// bytes would only be thrown away, leaving the single real read to the
-// send-time Resolve.
-func spliceFileReferences(body string, read bool) (string, []Issue) {
-	if !strings.Contains(body, "<") {
-		return body, nil
+// left in place, with its path interpolated. That's the parse-time
+// (Analyze/validate) mode -- it reports the same issues without reading a
+// possibly large file whose bytes would only be thrown away, leaving the
+// single real read to the send-time Resolve.
+func resolveBody(rawBody string, vars map[string]string, multipart, read bool) (string, []Issue) {
+	if multipart {
+		rawBody = toCRLF(rawBody)
 	}
 
-	lines := strings.Split(body, "\n")
-	var issues []Issue
-	for i, line := range lines {
+	var out, run, missing, cycles []string
+	var fileIssues []Issue
+	flushRun := func() {
+		if len(run) == 0 {
+			return
+		}
+		text, m, c := interpolate.Apply(strings.Join(run, "\n"), vars)
+		if multipart {
+			// A variable's value may have brought bare LFs of its own.
+			text = toCRLF(text)
+		}
+		out = append(out, text)
+		missing = append(missing, m...)
+		cycles = append(cycles, c...)
+		run = nil
+	}
+
+	for _, line := range strings.Split(rawBody, "\n") {
 		m := fileReferencePattern.FindStringSubmatch(strings.TrimSpace(line))
 		if m == nil {
+			run = append(run, line)
 			continue
 		}
-		path := m[1]
+		flushRun()
+
+		rawPath := m[1]
+		path, pathMissing, pathCycles := interpolate.Apply(rawPath, vars)
+		missing = append(missing, pathMissing...)
+		cycles = append(cycles, pathCycles...)
+		// rawPath ends in a non-space and only whitespace follows it, so
+		// its last occurrence in line is the path itself.
+		at := strings.LastIndex(line, rawPath)
+		marker := line[:at] + path + line[at+len(rawPath):]
+		if len(pathMissing) > 0 || len(pathCycles) > 0 {
+			out = append(out, marker)
+			continue
+		}
+
 		content, err := readOrProbe(path, read)
 		if err != nil {
-			issues = append(issues, Issue{
+			fileIssues = append(fileIssues, Issue{
 				Element:  "body",
 				Severity: SeverityWarning,
 				Message:  fmt.Sprintf("%s%q: %v", missingFilePrefix, path, err),
 			})
+			out = append(out, marker)
 			continue
 		}
 		if !read {
+			out = append(out, marker)
 			continue
 		}
-		lines[i] = string(content)
+		spliced := string(content)
 		if strings.HasSuffix(line, "\r") {
 			// Keep the marker line's own CRLF terminator (see toCRLF) so
 			// the boundary that follows a spliced file part stays on a
 			// correctly-terminated line; the file's bytes are unchanged.
-			lines[i] += "\r"
+			spliced += "\r"
+		}
+		out = append(out, spliced)
+	}
+	flushRun()
+
+	var issues []Issue
+	for _, name := range dedupe(missing) {
+		issues = append(issues, undefinedVariableIssue("body", name))
+	}
+	issues = append(issues, cycleIssues("body", dedupe(cycles))...)
+	issues = append(issues, fileIssues...)
+	return strings.Join(out, "\n"), issues
+}
+
+// dedupe returns items without repeats, in first-occurrence order.
+func dedupe(items []string) []string {
+	seen := make(map[string]bool, len(items))
+	var out []string
+	for _, item := range items {
+		if !seen[item] {
+			seen[item] = true
+			out = append(out, item)
 		}
 	}
-	return strings.Join(lines, "\n"), issues
+	return out
 }
 
 // readOrProbe reads path when read is true; otherwise it only opens and
@@ -534,17 +606,9 @@ func resolve(req httpfile.Request, vars map[string]string, readFiles bool) (http
 		req.Headers = append(req.Headers, httpfile.Header{Name: h.Name, Value: value})
 	}
 
-	body, missing, cycles := interpolate.Apply(req.RawBody, vars)
-	for _, name := range missing {
-		issues = append(issues, undefinedVariableIssue("body", name))
-	}
-	issues = append(issues, cycleIssues("body", cycles)...)
-	if isMultipartContentType(headerValue(req.Headers, "Content-Type")) {
-		// Before splicing, so a file's own bytes are never touched.
-		body = toCRLF(body)
-	}
-	body, fileIssues := spliceFileReferences(body, readFiles)
-	issues = append(issues, fileIssues...)
+	multipart := isMultipartContentType(headerValue(req.Headers, "Content-Type"))
+	body, bodyIssues := resolveBody(req.RawBody, vars, multipart, readFiles)
+	issues = append(issues, bodyIssues...)
 	req.Body = body
 
 	resolvedProxy, proxyIssues := resolveProxy(req.RawProxy, vars)
@@ -558,10 +622,12 @@ func resolve(req httpfile.Request, vars map[string]string, readFiles bool) (http
 	return req, issues
 }
 
-// isScriptOpenLine reports whether line (already trimmed) is exactly
-// "<marker> {%", the opening of a script block.
+// isScriptOpenLine reports whether line (already trimmed) is "<marker>
+// {%", the opening of a script block, with any amount of whitespace
+// (including none) between the marker and "{%".
 func isScriptOpenLine(line, marker string) bool {
-	return strings.TrimSpace(strings.TrimPrefix(line, marker)) == "{%"
+	rest, ok := strings.CutPrefix(line, marker)
+	return ok && strings.TrimSpace(rest) == "{%"
 }
 
 // scriptBlock captures a script's source starting right after lines[openIdx]
@@ -584,10 +650,12 @@ func scriptBlock(lines []string, openIdx int) (source string, next int, closed b
 // extractPostScript looks for a "> {%" ... "%}" block anywhere in lines
 // (the request's body region) and, if found, splits it out: bodyLines is
 // everything before the block, script is its source. If no such block
-// exists, bodyLines is lines unchanged and script is "".
+// exists, bodyLines is lines unchanged and script is "". The opening line
+// accepts the same spacing variants as a pre-request script's (">{%",
+// ">  {%"), so none of them is silently sent as body text.
 func extractPostScript(lines []string) (bodyLines []string, script string, issues []Issue) {
 	for idx, raw := range lines {
-		if strings.TrimSpace(raw) != "> {%" {
+		if !isScriptOpenLine(strings.TrimSpace(raw), ">") {
 			continue
 		}
 		source, next, closed := scriptBlock(lines, idx)
@@ -782,6 +850,16 @@ func parseHeaderLine(line string) (httpfile.Header, []Issue) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return httpfile.Header{}, []Issue{{Element: "header", Severity: SeverityError, Message: "empty header name"}}
+	}
+	if strings.EqualFold(name, "Host") {
+		// Go's net/http takes the host from the URL and silently drops a
+		// Host header, so it would be reported as sent without having
+		// been. Overriding it is deliberately unsupported (see CLAUDE.md).
+		return httpfile.Header{}, []Issue{{
+			Element:  "header",
+			Severity: SeverityError,
+			Message:  fmt.Sprintf("the Host header can't be overridden (%q); put the real host in the URL instead", line),
+		}}
 	}
 	return httpfile.Header{Name: name, Value: strings.TrimSpace(rawValue)}, nil
 }

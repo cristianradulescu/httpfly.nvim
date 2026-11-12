@@ -54,6 +54,7 @@ require("httpfly").setup({
   preview_keymap = "K",                              -- show a truncated value in full
   timeout = nil,                                     -- per-request timeout, e.g. "2m"; nil = 30s
   verbose = false,                                   -- show a connection trace per request (DNS, proxy, TLS, redirects)
+  history_limit = nil,                               -- keep only the newest N files in .httpfly/history/; nil = keep all
 })
 ```
 
@@ -65,8 +66,9 @@ In a `.http` file:
 |---------------------|--------------|---------------------------------------------------|
 | `:HttpSend`         | `<leader>hs` | Send the request under the cursor                 |
 | `:HttpSendAll`      | `<leader>ha` | Send every request in the file                    |
+| `:HttpCancel`       | `<leader>hx` | Stop the send that's still running                |
 | `:HttpEnv`          | `<leader>he` | Pick the environment                              |
-| `:HttpEnv dev`      |              | Select an environment directly                    |
+| `:HttpEnv dev`      |              | Select an environment directly (Tab completes)    |
 | `:HttpEnvVars`      | `<leader>hv` | Show the resolved variables                       |
 | `:HttpSessionClear` | `<leader>hc` | Delete variables persisted by scripts             |
 
@@ -86,9 +88,11 @@ Content-Type: application/json
 {"name": "Ada"}
 ```
 
-The result opens in a vertical split. Put the cursor on a truncated header
-value and press `K` to see all of it. The winbar shows the selected
-environment.
+The result opens in a vertical split; the cursor stays in the `.http`
+file. Put the cursor on a truncated header value and press `K` to see all
+of it. The winbar shows the selected environment. One send runs at a
+time: while one is still running, another is refused until it finishes
+or `:HttpCancel` stops it.
 
 ### Downloading files
 
@@ -109,7 +113,9 @@ A `.httpfly/` directory is created next to `http-client.env.json` (or
 next to the `.http` file if there's no environment file). It holds:
 
 - `state.json`: variables persisted by scripts, which may be secrets
-- `history/`: a copy of every rendered result
+- `history/`: a copy of every rendered result, readable only by you
+  (results can hold tokens). Set `history_limit` to keep only the newest
+  ones.
 - `downloads/`: `# @download` files
 
 Add it to your `.gitignore`:

@@ -29,6 +29,13 @@ GET http://localhost:8080/get HTTP/1.1
 X-Broken-Header
 
 ###
+# @name HostHeader
+# A Host header can't override the URL's host (it would be silently
+# dropped); put the real host in the URL instead. [ERROR]
+GET http://localhost:8080/get HTTP/1.1
+Host: api.example.com
+
+###
 # @name Scripting
 # Invalid Lua syntax inside the pre-request script. [ERROR]
 < {%

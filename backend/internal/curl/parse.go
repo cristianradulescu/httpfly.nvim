@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/cristianradulescu/httpfly.nvim/backend/internal/httpfile"
@@ -78,6 +79,10 @@ func Parse(cmd string) (httpfile.Request, []string, error) {
 				warnings = append(warnings, fmt.Sprintf("ignored extra positional argument %q", tok))
 			}
 			continue
+		}
+		if split := splitShortFlags(tok); split != nil {
+			tokens = slices.Concat(tokens[:i], split, tokens[i+1:])
+			tok = tokens[i]
 		}
 
 		name, inlineValue, hasInline := splitLongFlag(tok)
@@ -221,6 +226,31 @@ func stripLeadingCurl(tokens []string) ([]string, error) {
 		return nil, fmt.Errorf("expected input to start with \"curl\"")
 	}
 	return tokens[1:], nil
+}
+
+// splitShortFlags splits a group of short flags written as one token the
+// way curl reads it, so each can be handled as if written separately:
+// "-sSL" is "-s -S -L", and a flag that takes a value takes the rest of
+// the token, if any, as that value ("-XPOST" is "-X POST", "-sSd'a=1'"
+// is "-s -S -d a=1", "-uuser:pw" is "-u user:pw"; "-sX" leaves -X to take
+// the next token as usual). nil means tok isn't such a group: a long flag,
+// or a single short one.
+func splitShortFlags(tok string) []string {
+	if len(tok) <= 2 || tok[0] != '-' || tok[1] == '-' {
+		return nil
+	}
+	var out []string
+	for j, r := range tok[1:] {
+		flag := string(r)
+		out = append(out, "-"+flag)
+		if flagsWithValue[flag] {
+			if rest := tok[1+j+len(flag):]; rest != "" {
+				out = append(out, rest)
+			}
+			break
+		}
+	}
+	return out
 }
 
 // splitLongFlag strips a flag's leading dashes and, for a long flag

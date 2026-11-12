@@ -22,7 +22,7 @@ type formPart struct {
 	// FilePath is the path curl's "@path" (or the .http body's own
 	// "< path" reference) named -- never read here; the actual bytes are
 	// only ever read at request-resolve time (internal/parser's
-	// spliceFileReferences), so a converted file is referenced by path in
+	// resolveBody), so a converted file is referenced by path in
 	// both directions, never inlined.
 	FilePath    string
 	Filename    string // the part's filename= attribute, if any
@@ -90,7 +90,7 @@ func formatFormFlagValue(p formPart) string {
 // docs/examples/5_forms.http demonstrates by hand): "--boundary" markers,
 // a Content-Disposition line per part, and a file part's content spliced
 // in at send time via "< path" (see internal/parser's
-// spliceFileReferences) rather than inlined here.
+// resolveBody) rather than inlined here.
 func formatMultipartBody(parts []formPart, boundary string) string {
 	var b strings.Builder
 	for _, p := range parts {

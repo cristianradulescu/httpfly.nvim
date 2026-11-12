@@ -80,8 +80,9 @@ key the selected environment is stored under.
 
 Request flow, end to end:
 
-1. `plugin/httpfly.lua` registers `:HttpEnv`, `:HttpEnvVars`, `:HttpSend`,
-   `:HttpSendAll`, `:HttpSessionClear` on load (guarded by
+1. `plugin/httpfly.lua` registers `:HttpEnv` (argument-completed by
+   `env.complete()`), `:HttpEnvVars`, `:HttpSend`, `:HttpSendAll`,
+   `:HttpCancel`, `:HttpSessionClear` on load (guarded by
    `vim.g.loaded_httpfly`).
 2. `lua/httpfly/env.lua` resolves which environment (a top-level key of
    `http-client.env.json` or of the private overlay) applies to the
@@ -94,6 +95,9 @@ Request flow, end to end:
    environment defined only in the private file is selectable), except
    `"$shared"`, which the backend also rejects as an environment.
    `:HttpEnv <name>` sets it directly, without validating it exists.
+   `read_json()` treats a missing file as empty (normal) but returns an
+   error message for an unreadable/invalid one, which the picker and
+   `:HttpEnvVars` show instead of "no environments found".
    - `env.status(bufnr)` returns the winbar text; `ftplugin/http.lua` wires
      it up as a **live** winbar expression
      (`%{%v:lua.require('httpfly.env').status()%}`), so it stays correct
@@ -102,8 +106,12 @@ Request flow, end to end:
      the backend's merge order (`internal/env.Load`) so the preview matches
      a real send, lowest to highest: public `"$shared"` → public `<env>` →
      private `"$shared"` → private `<env>` → persisted `.httpfly/state.json`
-     (`session.load()`). The actual send just passes `-env <name>` and lets
-     the backend merge.
+     (`session.load()`), and its value rules: a number is kept exactly as
+     written (`quote_numbers()` quotes number literals before decoding, so
+     `1.50`/`1e3` aren't reformatted through a Lua number), a boolean
+     becomes `"true"`/`"false"`, and `null`/an object/an array is an error
+     (`check_env_file()`, mirroring `internal/env`). The actual send just
+     passes `-env <name>` and lets the backend merge.
 3. `lua/httpfly/runner.lua` builds the command
    (`httpfly run -json [-env E] [-timeout D] [-download F] [-name X] <file>`)
    and runs it with `vim.system`, `cwd` = `env.resolve_cwd()`.
@@ -137,6 +145,14 @@ Request flow, end to end:
      process because the backend writes `client.global:set(...)` through
      to `.httpfly/state.json` immediately, so each invocation sees the
      previous ones' state.
+   - **One send at a time**: `active` holds the in-flight job (its
+     `vim.system` handle, replaced per invocation by `run_many()`); a new
+     send while it's set is refused with a warning pointing at
+     `:HttpCancel`. `M.cancel()` marks the job cancelled, kills the
+     process, clears `active` and writes a "cancelled" message into the
+     pane right away; the exit callback (and a `run_many()` chain's next
+     step) sees the flag and does nothing. This is also what keeps two
+     httpfly processes from racing on `.httpfly/state.json`.
    - `run_many()` concatenates the per-invocation JSON arrays and renders
      them once via `format.render_decoded()` (the decoded-input sibling of
      `format.render()`), so the result buffer/history entry is one unified
@@ -177,13 +193,27 @@ Request flow, end to end:
      NUL, so it's an exact signal.
    - **JSON body highlighting**: `lua/httpfly/json.lua`'s
      `pretty(str, tokens)` (see the file for the token-recording
-     mechanism).
+     mechanism). It's a bracket scanner that never fails, so `body_block`
+     only uses it when `vim.json.decode` accepts the body; anything else
+     with a JSON content type is shown verbatim.
+   - **One value, one buffer line**: `nvim_buf_set_lines` rejects an item
+     containing `"\n"`, so a value that can span lines (`error`,
+     `script_error` with its Lua traceback, trace lines, a download path,
+     a `:HttpEnvVars` value) goes through `shared.split_lines()`, and one
+     that must stay on one line (header cells, titles) through
+     `shared.one_line()` (`↵` for a line break; `truncate()` keeps the
+     full value for `K`).
 5. `runner.lua` writes the rendered lines into a reused scratch buffer
-   (`httpfly://result`, vertical split), registers the truncation map with
-   `lua/httpfly/preview.lua`, and saves the same output to
+   (`httpfly://result`, vertical split; `open_result_buf()` puts focus
+   back in the window the send came from), registers the truncation map
+   with `lua/httpfly/preview.lua`, and saves the same output to
    `<cwd>/.httpfly/history/<YYYYMMDD-HHMMSS-microseconds>.txt` via
-   `lua/httpfly/history.lua`. History is only written when the JSON parsed;
-   the raw fallback isn't saved.
+   `lua/httpfly/history.lua` (file created `0600`, a directory it creates
+   `0700`, since results can hold tokens; with the `history_limit` option
+   set it then deletes all but the newest that many files of that name
+   shape — nil, the default, keeps everything). History is only written
+   when the JSON parsed; the raw fallback and a cancelled send aren't
+   saved.
 6. `lua/httpfly/preview.lua` implements the `K` keymap (buffer-local,
    `preview_keymap`, bound once when the result buffer is created): a
    floating window with the untruncated value under the cursor, closing on
@@ -191,9 +221,9 @@ Request flow, end to end:
 
 Filetype/keymap wiring: `ftdetect/http.lua` registers `*.http` as filetype
 `http`; `ftplugin/http.lua` sets the winbar (unconditionally) and the
-buffer-local keymaps (`<leader>hs`, `<leader>ha`, `<leader>he`, `<leader>hv`,
-`<leader>hc`) for send-current, send-all, env-picker, env-vars, and
-session-clear, gated by `config.options.keymaps`. There is no dedicated
+buffer-local keymaps (`<leader>hs`, `<leader>ha`, `<leader>hx`, `<leader>he`,
+`<leader>hv`, `<leader>hc`) for send-current, send-all, cancel, env-picker,
+env-vars, and session-clear, gated by `config.options.keymaps`. There is no dedicated
 download keymap/command — `# @download` is picked up automatically by
 `:HttpSend`/`:HttpSendAll`.
 

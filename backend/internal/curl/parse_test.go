@@ -1,6 +1,7 @@
 package curl
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -400,5 +401,113 @@ func TestParseMalformedFormFieldIsWarnedAndSkipped(t *testing.T) {
 	}
 	if len(warnings) != 1 {
 		t.Fatalf("warnings = %v, want exactly one", warnings)
+	}
+}
+
+func TestParseShortFlagWithAttachedValue(t *testing.T) {
+	req, warnings, err := Parse(`curl -XPUT -H'Accept: application/json' -HX-Two:2 -d'a=1' -db=2 -uuser:pw -x'http://proxy:3128' 'https://example.com/put'`)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v, want none", warnings)
+	}
+	if req.Method != "PUT" {
+		t.Errorf("Method = %q, want PUT", req.Method)
+	}
+	if req.URL != "https://example.com/put" {
+		t.Errorf("URL = %q", req.URL)
+	}
+	want := []httpfile.Header{
+		{Name: "Accept", Value: "application/json"},
+		{Name: "X-Two", Value: "2"},
+		{Name: "Authorization", Value: "Basic dXNlcjpwdw=="},
+	}
+	if !reflect.DeepEqual(req.Headers, want) {
+		t.Errorf("Headers = %+v, want %+v", req.Headers, want)
+	}
+	if req.Body != "a=1&b=2" {
+		t.Errorf("Body = %q, want %q", req.Body, "a=1&b=2")
+	}
+	if req.Proxy != "http://proxy:3128" {
+		t.Errorf("Proxy = %q", req.Proxy)
+	}
+}
+
+func TestParseCombinedShortFlags(t *testing.T) {
+	for _, cmd := range []string{
+		`curl -sS 'https://example.com/get'`,
+		`curl -sSL 'https://example.com/get'`,
+		`curl -LsS 'https://example.com/get'`,
+	} {
+		req, warnings, err := Parse(cmd)
+		if err != nil {
+			t.Fatalf("%s: Parse: %v", cmd, err)
+		}
+		if len(warnings) != 0 {
+			t.Errorf("%s: warnings = %v, want none (each flag is ignored silently on its own)", cmd, warnings)
+		}
+		if req.Method != "GET" || req.URL != "https://example.com/get" {
+			t.Errorf("%s: got %s %s", cmd, req.Method, req.URL)
+		}
+	}
+
+	// -k still warns, exactly as if written separately.
+	_, warnings, err := Parse(`curl -kL 'https://example.com/get'`)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "-k/--insecure") {
+		t.Errorf("warnings = %v, want only the -k one", warnings)
+	}
+}
+
+func TestParseCombinedShortFlagsEndingInValueFlag(t *testing.T) {
+	// A value flag inside a group takes the rest of the token, or the
+	// next token if it's last -- curl's own rule.
+	for _, cmd := range []string{
+		`curl -sSXPOST 'https://example.com/post' -d x`,
+		`curl -sSX POST 'https://example.com/post' -d x`,
+		`curl -sSdx -X POST 'https://example.com/post'`,
+	} {
+		req, warnings, err := Parse(cmd)
+		if err != nil {
+			t.Fatalf("%s: Parse: %v", cmd, err)
+		}
+		if len(warnings) != 0 {
+			t.Errorf("%s: warnings = %v, want none", cmd, warnings)
+		}
+		if req.Method != "POST" || req.URL != "https://example.com/post" || req.Body != "x" {
+			t.Errorf("%s: got %s %s body %q", cmd, req.Method, req.URL, req.Body)
+		}
+	}
+}
+
+func TestParseAttachedValueStartingWithDashIsAValue(t *testing.T) {
+	req, _, err := Parse(`curl 'https://example.com/post' -d-1 -H 'X: y'`)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if req.Body != "-1" || len(req.Headers) != 1 {
+		t.Errorf("Body = %q, Headers = %+v, want body \"-1\" and the X header", req.Body, req.Headers)
+	}
+}
+
+func TestParseChromeANSICQuotedBody(t *testing.T) {
+	// The shape Chrome's "Copy as cURL (bash)" uses for a body with a
+	// single quote or a newline in it.
+	cmd := "curl 'https://example.com/api' \\\n  -H 'content-type: application/json' \\\n  --data-raw $'{\"note\":\"it\\'s\\nfine\"}'"
+	req, warnings, err := Parse(cmd)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v, want none", warnings)
+	}
+	if want := "{\"note\":\"it's\nfine\"}"; req.Body != want {
+		t.Errorf("Body = %q, want %q", req.Body, want)
+	}
+	if req.Method != "POST" {
+		t.Errorf("Method = %q, want POST", req.Method)
 	}
 }

@@ -231,6 +231,62 @@ func TestLoadUnknownEnvironmentListsNamesFromBothFiles(t *testing.T) {
 	}
 }
 
+func TestLoadStringifiesNumbersAndBooleansAsWritten(t *testing.T) {
+	dir := t.TempDir()
+	writeEnvFile(t, dir, `{
+		"$shared": {"retries": 3, "debug": false},
+		"dev": {"port": 8080, "ratio": 1.50, "big": 12345678901234567890, "exp": 1e3, "neg": -0.5, "tls": true, "host": "localhost"}
+	}`)
+	writePrivateEnvFile(t, dir, `{"dev": {"timeout": 30}}`)
+
+	vars, err := Load(dir, "dev")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := map[string]string{
+		"retries": "3", "debug": "false",
+		"port": "8080", "ratio": "1.50", "big": "12345678901234567890", "exp": "1e3", "neg": "-0.5",
+		"tls": "true", "host": "localhost", "timeout": "30",
+	}
+	if !reflect.DeepEqual(vars, want) {
+		t.Errorf("vars = %+v, want %+v", vars, want)
+	}
+}
+
+func TestLoadRejectsNullObjectAndArrayValues(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{
+		{`null`, "null is not a valid value"},
+		{`{"a": 1}`, "an object is not a valid value"},
+		{`[1, 2]`, "an array is not a valid value"},
+	} {
+		for _, private := range []bool{false, true} {
+			dir := t.TempDir()
+			// The bad value is in another environment than the one
+			// selected: the whole file is checked either way.
+			content := `{"dev": {"host": "x"}, "prod": {"bad_key": ` + tc.value + `}}`
+			file := FileName
+			if private {
+				writeEnvFile(t, dir, `{"dev": {"a": "1"}}`)
+				writePrivateEnvFile(t, dir, content)
+				file = PrivateFileName
+			} else {
+				writeEnvFile(t, dir, content)
+			}
+
+			_, err := Load(dir, "dev")
+			if err == nil {
+				t.Fatalf("%s in %s: expected an error", tc.value, file)
+			}
+			got := err.Error()
+			for _, part := range []string{file, `environment "prod"`, `variable "bad_key"`, tc.want} {
+				if !strings.Contains(got, part) {
+					t.Errorf("%s in %s: error %q should mention %q", tc.value, file, got, part)
+				}
+			}
+		}
+	}
+}
+
 func TestLoadInvalidPrivateJSON(t *testing.T) {
 	dir := t.TempDir()
 	writeEnvFile(t, dir, `{"dev": {"host": "http://localhost:8080"}}`)

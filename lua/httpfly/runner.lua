@@ -12,7 +12,17 @@ local M = {}
 local result_buf_name = "httpfly://result"
 local hl_ns = vim.api.nvim_create_namespace("httpfly_result")
 
+-- the send in flight, if any: { buf, cmd_str, proc, cancelled, done, total }.
+-- Only one runs at a time -- a second :HttpSend/:HttpSendAll is refused
+-- until it finishes or :HttpCancel stops it, so two httpfly processes
+-- never race on the same .httpfly/state.json. `proc` is the current
+-- vim.system() handle (run_many() replaces it per invocation).
+local active
+
+-- opens (or reuses) the result split; focus stays in the window the send
+-- was started from, whether or not the split had to be created
 local function open_result_buf()
+  local from_win = vim.api.nvim_get_current_win()
   local buf = vim.fn.bufnr(result_buf_name)
   local win
   for _, w in ipairs(vim.api.nvim_list_wins()) do
@@ -51,7 +61,16 @@ local function open_result_buf()
     vim.wo[win].relativenumber = false
   end
 
+  if vim.api.nvim_win_is_valid(from_win) then
+    vim.api.nvim_set_current_win(from_win)
+  end
   return buf
+end
+
+local function set_lines(buf, lines)
+  vim.bo[buf].modifiable = true
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
 end
 
 -- quotes a command's args for copy-pasting into a POSIX shell
@@ -87,9 +106,7 @@ local function present(buf, cwd, cmd_str, lines, truncations, highlights, raw_fa
 
   preview.set(buf, truncations or {})
 
-  vim.bo[buf].modifiable = true
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  vim.bo[buf].modifiable = false
+  set_lines(buf, lines)
   vim.bo[buf].filetype = filetype
 
   vim.api.nvim_buf_clear_namespace(buf, hl_ns, 0, -1)
@@ -132,31 +149,88 @@ local function raw_fallback_lines(cmd_str, stdout, stderr, code)
   return lines
 end
 
+local function finish(job)
+  if active == job then
+    active = nil
+  end
+end
+
+-- what the result pane shows once :HttpCancel stopped a send, instead of
+-- the raw fallback a killed process would otherwise produce. Not saved to
+-- history: there's no result to keep.
+local function present_cancelled(job)
+  local buf = job.buf
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return
+  end
+  local lines = { "✘ Cancelled (:HttpCancel)" }
+  if job.total > 1 then
+    lines[1] = lines[1] .. string.format(" — %d of %d request(s) had finished", job.done, job.total)
+  end
+  vim.list_extend(lines, { "", "Command" })
+  vim.list_extend(lines, vim.split(job.cmd_str, "\n", { plain = true }))
+  preview.set(buf, {})
+  set_lines(buf, lines)
+  vim.bo[buf].filetype = "text"
+  vim.api.nvim_buf_clear_namespace(buf, hl_ns, 0, -1)
+  vim.api.nvim_buf_add_highlight(buf, hl_ns, "DiagnosticWarn", 0, 0, -1)
+  vim.api.nvim_buf_add_highlight(buf, hl_ns, "Statement", 2, 0, -1)
+end
+
+-- the "Running ..." placeholder shown while a send is in flight
+local function present_running(buf, text)
+  local lines = vim.split(text, "\n", { plain = true })
+  vim.list_extend(lines, { "", "(:HttpCancel stops it)" })
+  set_lines(buf, lines)
+end
+
+-- starts one httpfly invocation for `job`; on_exit(res) runs on the main
+-- loop once it exits -- unless the job was cancelled meanwhile, in which
+-- case present_cancelled() has already replaced the pane and the result is
+-- dropped. If the process can't even be started, the job ends right here
+-- with the error in the pane.
+local function spawn(job, cmd, cwd, on_exit)
+  local ok, proc = pcall(vim.system, cmd, { cwd = cwd, text = true }, function(res)
+    vim.schedule(function()
+      if not job.cancelled then
+        on_exit(res)
+      end
+    end)
+  end)
+  if not ok then
+    finish(job)
+    vim.notify("httpfly: could not start the backend: " .. tostring(proc), vim.log.levels.ERROR)
+    if vim.api.nvim_buf_is_valid(job.buf) then
+      set_lines(job.buf, shared.split_lines("httpfly: could not start the backend: " .. tostring(proc)))
+    end
+    return
+  end
+  job.proc = proc
+end
+
 local function run(cmd, cwd)
   local buf = open_result_buf()
   local cmd_str = shell_quote(cmd)
+  present_running(buf, "Running: " .. cmd_str)
 
-  vim.bo[buf].modifiable = true
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "Running: " .. cmd_str, "" })
-  vim.bo[buf].modifiable = false
-
-  vim.system(cmd, { cwd = cwd, text = true }, function(res)
-    vim.schedule(function()
-      local lines, truncations, highlights
-      if res.stdout then
-        lines, truncations, highlights = format.render(res.stdout, cmd_str)
-      end
-      append_stderr(lines, highlights, res.stderr)
-      present(
-        buf,
-        cwd,
-        cmd_str,
-        lines,
-        truncations,
-        highlights,
-        raw_fallback_lines(cmd_str, res.stdout, res.stderr, res.code)
-      )
-    end)
+  local job = { buf = buf, cmd_str = cmd_str, done = 0, total = 1 }
+  active = job
+  spawn(job, cmd, cwd, function(res)
+    finish(job)
+    local lines, truncations, highlights
+    if res.stdout then
+      lines, truncations, highlights = format.render(res.stdout, cmd_str)
+    end
+    append_stderr(lines, highlights, res.stderr)
+    present(
+      buf,
+      cwd,
+      cmd_str,
+      lines,
+      truncations,
+      highlights,
+      raw_fallback_lines(cmd_str, res.stdout, res.stderr, res.code)
+    )
   end)
 end
 
@@ -178,10 +252,12 @@ local function run_many(cmds, cwd)
     table.insert(cmd_strs, shell_quote(cmd))
   end
   local combined_cmd_str = table.concat(cmd_strs, "\n")
+  present_running(buf, "Running " .. #cmds .. " request(s)...")
 
-  vim.bo[buf].modifiable = true
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "Running " .. #cmds .. " request(s)...", "" })
-  vim.bo[buf].modifiable = false
+  -- one job for the whole chain, so :HttpCancel stops it from going on to
+  -- the next invocation as well as killing the current one
+  local job = { buf = buf, cmd_str = combined_cmd_str, done = 0, total = #cmds }
+  active = job
 
   local combined = {}
   local raw_chunks = {}
@@ -191,6 +267,7 @@ local function run_many(cmds, cwd)
   local step
   step = function(i)
     if i > #cmds then
+      finish(job)
       local lines, truncations, highlights
       if #combined > 0 then
         lines, truncations, highlights = format.render_decoded(combined, combined_cmd_str)
@@ -211,22 +288,21 @@ local function run_many(cmds, cwd)
       return
     end
 
-    vim.system(cmds[i], { cwd = cwd, text = true }, function(res)
-      vim.schedule(function()
-        local stdout = res.stdout or ""
-        vim.list_extend(raw_chunks, vim.split(stdout, "\n"))
-        last_stderr, last_code = res.stderr, res.code
-        if res.stderr and res.stderr ~= "" then
-          table.insert(stderr_chunks, res.stderr)
+    spawn(job, cmds[i], cwd, function(res)
+      job.done = i
+      local stdout = res.stdout or ""
+      vim.list_extend(raw_chunks, vim.split(stdout, "\n"))
+      last_stderr, last_code = res.stderr, res.code
+      if res.stderr and res.stderr ~= "" then
+        table.insert(stderr_chunks, res.stderr)
+      end
+      local ok, decoded = pcall(vim.json.decode, shared.extract_json(stdout))
+      if ok and type(decoded) == "table" then
+        for _, item in ipairs(decoded) do
+          table.insert(combined, item)
         end
-        local ok, decoded = pcall(vim.json.decode, shared.extract_json(stdout))
-        if ok and type(decoded) == "table" then
-          for _, item in ipairs(decoded) do
-            table.insert(combined, item)
-          end
-        end
-        step(i + 1)
-      end)
+      end
+      step(i + 1)
     end)
   end
 
@@ -403,8 +479,17 @@ local function resolve_download_path(block, cwd)
   return dir .. "/" .. filename
 end
 
+-- one send at a time (see `active` above)
+local function refuse_if_running()
+  if not active then
+    return false
+  end
+  vim.notify("httpfly: a send is still running; wait for it or stop it with :HttpCancel", vim.log.levels.WARN)
+  return true
+end
+
 function M.send_current()
-  if not ensure_binary() then
+  if refuse_if_running() or not ensure_binary() then
     return
   end
   local file = require_file()
@@ -423,7 +508,7 @@ function M.send_current()
 end
 
 function M.send_all()
-  if not ensure_binary() then
+  if refuse_if_running() or not ensure_binary() then
     return
   end
   local file = require_file()
@@ -457,6 +542,25 @@ function M.send_all()
     end
   end
   run_many(cmds, cwd)
+end
+
+-- stops the send in flight: kills its httpfly process, keeps a run_many()
+-- chain from starting its next invocation, and leaves a "cancelled"
+-- message in the result pane. The pane and `active` are updated right
+-- away rather than once the process has exited, so a new send can start
+-- immediately.
+function M.cancel()
+  local job = active
+  if not job then
+    vim.notify("httpfly: nothing is running", vim.log.levels.INFO)
+    return
+  end
+  job.cancelled = true
+  finish(job)
+  if job.proc then
+    pcall(job.proc.kill, job.proc, "sigterm")
+  end
+  present_cancelled(job)
 end
 
 function M.session_clear()

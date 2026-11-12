@@ -16,6 +16,9 @@ vim.api.nvim_create_user_command("HttpEnv", function(opts)
   end
 end, {
   nargs = "?",
+  complete = function(arglead)
+    return env.complete(arglead, 0)
+  end,
   desc = "Select or set the httpfly environment for the current .http file",
 })
 
@@ -26,6 +29,10 @@ end, { desc = "Send the http request under the cursor via httpfly" })
 vim.api.nvim_create_user_command("HttpSendAll", function()
   runner.send_all()
 end, { desc = "Send all http requests in the current file via httpfly" })
+
+vim.api.nvim_create_user_command("HttpCancel", function()
+  runner.cancel()
+end, { desc = "Stop the httpfly send that's still running" })
 
 vim.api.nvim_create_user_command("HttpEnvVars", function()
   env.show_vars(0)

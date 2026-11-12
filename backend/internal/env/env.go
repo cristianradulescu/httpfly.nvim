@@ -5,11 +5,14 @@
 package env
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -90,15 +93,66 @@ func Load(dir, name string) (map[string]string, error) {
 // environment map. A missing file returns a nil map and the *os.PathError
 // from os.ReadFile (os.IsNotExist(err) is true) so the caller can tell a
 // missing file apart from an unreadable or invalid one.
+//
+// A variable's value may be a JSON string, number or boolean ("port":
+// 8080 is as common as "port": "8080"); see variableValue. Every
+// environment in the file is checked, not just the one asked for, so a
+// bad value is reported the same way whichever environment is selected.
 func loadFile(path string) (map[string]map[string]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 
-	var envs map[string]map[string]string
-	if err := json.Unmarshal(data, &envs); err != nil {
+	var raw map[string]map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	envs := make(map[string]map[string]string, len(raw))
+	for name, rawVars := range raw {
+		if rawVars == nil {
+			envs[name] = nil
+			continue
+		}
+		vars := make(map[string]string, len(rawVars))
+		for key, value := range rawVars {
+			s, err := variableValue(value)
+			if err != nil {
+				return nil, fmt.Errorf("%s: environment %q, variable %q: %w", path, name, key, err)
+			}
+			vars[key] = s
+		}
+		envs[name] = vars
+	}
 	return envs, nil
+}
+
+// variableValue turns one variable's JSON value into the string it's
+// interpolated as: a string as-is, a number exactly as written in the file
+// (8080 is "8080", 1.50 stays "1.50", never re-formatted through a float),
+// a boolean as "true"/"false". null, an object or an array has no obvious
+// string form, so it's an error rather than a guess.
+func variableValue(raw json.RawMessage) (string, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return "", err
+	}
+	switch v := v.(type) {
+	case string:
+		return v, nil
+	case json.Number:
+		return v.String(), nil
+	case bool:
+		return strconv.FormatBool(v), nil
+	case nil:
+		return "", errors.New("null is not a valid value (use a string, number or boolean)")
+	case map[string]any:
+		return "", errors.New("an object is not a valid value (use a string, number or boolean)")
+	case []any:
+		return "", errors.New("an array is not a valid value (use a string, number or boolean)")
+	default:
+		return "", fmt.Errorf("unsupported value %s", raw)
+	}
 }

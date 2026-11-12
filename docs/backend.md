@@ -23,6 +23,9 @@ bin/httpfly run -json [-env E] [-timeout D] [-v] [-download F] [-name X] <file.h
   file order, because `-download` works on one request at a time.
 - `# @download [name]` becomes `-download .httpfly/downloads/<name>`, and
   the plugin creates that directory first.
+- One send runs at a time. While one is running, another `:HttpSend` or
+  `:HttpSendAll` is refused; `:HttpCancel` kills the running process (and
+  doesn't start the rest of a one-request-at-a-time `:HttpSendAll`).
 - The working directory is the nearest directory at or above the `.http`
   file that contains `http-client.env.json` or
   `http-client.private.env.json`, or the `.http` file's own
@@ -316,7 +319,10 @@ would otherwise dump as raw bytes to your terminal.
   several responses you meant to save.
 - The file's **parent directory must already exist** — httpfly does not
   create it for you (same as `curl -o`). An existing file at the target
-  path is **silently overwritten** (also matching `curl -o`).
+  path is **silently overwritten** (also matching `curl -o`). If the file
+  can't be written, the request counts as failed: its `error` (in `-json`
+  too) says why and what status the response had, and the exit code is
+  `1`.
 - The body is saved whenever a response is actually received, **regardless
   of HTTP status code** — a 404 error page is saved just as a 200 would be,
   consistent with httpfly's general "a non-2xx response is not a failure"

@@ -3,6 +3,7 @@ package parser
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 
 // chdir switches the process's working directory to dir for the duration
 // of the test, restoring the original directory afterward -- needed since
-// spliceFileReferences resolves relative paths against the process cwd.
+// resolveBody resolves relative paths against the process cwd.
 func chdir(t *testing.T, dir string) {
 	t.Helper()
 	orig, err := os.Getwd()
@@ -137,6 +138,107 @@ func TestResolveFileReferencePathCanUseVariables(t *testing.T) {
 		t.Fatalf("Resolve issues = %+v, want none", issues)
 	}
 	if want := "cert-content"; resolved.Body != want {
+		t.Errorf("Body = %q, want %q", resolved.Body, want)
+	}
+}
+
+func TestResolveVariableValueIsNeverTreatedAsFileReference(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/secret.txt", []byte("SECRET-CONTENT"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+
+	// e.g. a response-derived token a post-request script stored via
+	// client.global:set -- its text must be sent as-is, not used as a
+	// "< path" reference, however it's laid out.
+	for _, tok := range []string{"< ./secret.txt", "abc\n< ./secret.txt\nxyz", "  <   ./secret.txt"} {
+		for _, rawBody := range []string{"{{tok}}", "token:\n{{tok}}\nend"} {
+			req := httpfile.Request{RawURL: "http://localhost:8080/post", RawBody: rawBody}
+			resolved, issues := Resolve(req, map[string]string{"tok": tok})
+			if len(issues) != 0 {
+				t.Errorf("tok %q, body %q: issues = %+v, want none", tok, rawBody, issues)
+			}
+			if strings.Contains(resolved.Body, "SECRET-CONTENT") {
+				t.Errorf("tok %q, body %q: Body = %q, a variable's value was spliced as a file reference", tok, rawBody, resolved.Body)
+			}
+			if want := strings.ReplaceAll(rawBody, "{{tok}}", tok); resolved.Body != want {
+				t.Errorf("tok %q, body %q: Body = %q, want %q", tok, rawBody, resolved.Body, want)
+			}
+		}
+	}
+
+	// Same through a multipart body, which takes the CRLF path.
+	req := httpfile.Request{
+		RawURL:     "http://localhost:8080/post",
+		RawHeaders: []httpfile.Header{{Name: "Content-Type", Value: "multipart/form-data; boundary=B"}},
+		RawBody:    "--B\nContent-Disposition: form-data; name=\"t\"\n\n{{tok}}\n--B--",
+	}
+	resolved, issues := Resolve(req, map[string]string{"tok": "x\n< ./secret.txt"})
+	if len(issues) != 0 {
+		t.Errorf("multipart issues = %+v, want none", issues)
+	}
+	if want := "--B\r\nContent-Disposition: form-data; name=\"t\"\r\n\r\nx\r\n< ./secret.txt\r\n--B--"; resolved.Body != want {
+		t.Errorf("multipart Body = %q, want %q", resolved.Body, want)
+	}
+}
+
+func TestResolveFileReferenceAlongsideInterpolatedText(t *testing.T) {
+	dir := t.TempDir()
+	// The file's own "{{x}}" and "< ..." lines must not be touched either.
+	if err := os.WriteFile(dir+"/part.txt", []byte("{{x}}\n< ./part.txt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+
+	req := httpfile.Request{
+		RawURL:  "http://localhost:8080/post",
+		RawBody: "before {{x}}\n  < ./{{name}}\n{{$nope}} after {{x}}\n< ./{{nope2}}",
+	}
+	resolved, issues := Resolve(req, map[string]string{"x": "X", "name": "part.txt"})
+	if want := "before X\n{{x}}\n< ./part.txt\n{{$nope}} after X\n< ./{{nope2}}"; resolved.Body != want {
+		t.Errorf("Body = %q, want %q", resolved.Body, want)
+	}
+	// Undefined variables are reported once each, from the text and from a
+	// reference's path alike; an unresolved path isn't probed as a file.
+	var undefined []string
+	for _, issue := range issues {
+		switch {
+		case IsUndefinedVariableIssue(issue) && issue.Element == "body":
+			undefined = append(undefined, issue.Message)
+		case IsMissingFileIssue(issue):
+			t.Errorf("unexpected missing-file issue %+v for a path with an undefined variable", issue)
+		}
+	}
+	if want := []string{`undefined variable "$nope"`, `undefined variable "nope2"`}; !reflect.DeepEqual(undefined, want) {
+		t.Errorf("undefined-variable issues = %q, want %q (issues: %+v)", undefined, want, issues)
+	}
+}
+
+func TestResolveFileReferencePathCycleIsAnError(t *testing.T) {
+	req := httpfile.Request{RawURL: "http://localhost:8080/put", RawBody: "< ./{{a}}"}
+	_, issues := Resolve(req, map[string]string{"a": "{{b}}", "b": "{{a}}"})
+	issue := findIssue(issues, "body")
+	if issue == nil || issue.Severity != SeverityError || !strings.Contains(issue.Message, "cycle") {
+		t.Errorf("issues = %+v, want a body cycle error for the path", issues)
+	}
+}
+
+func TestResolveCRLFSourceKeepsMarkerLineCR(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/f.bin", []byte("BYTES"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+
+	// Not multipart, but saved with CRLF: sent byte-for-byte as written,
+	// so the marker line's own "\r" stays after the spliced bytes.
+	req := httpfile.Request{RawURL: "http://localhost:8080/post", RawBody: "a\r\n< ./f.bin\r\nb"}
+	resolved, issues := Resolve(req, nil)
+	if len(issues) != 0 {
+		t.Fatalf("issues = %+v, want none", issues)
+	}
+	if want := "a\r\nBYTES\r\nb"; resolved.Body != want {
 		t.Errorf("Body = %q, want %q", resolved.Body, want)
 	}
 }

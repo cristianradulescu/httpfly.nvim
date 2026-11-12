@@ -108,9 +108,14 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 		outcome := sendWithScripts(c, req, file.Variables, global)
 		if *download != "" && outcome.Result.Err == nil {
 			if err := os.WriteFile(*download, outcome.Result.Body, 0o644); err != nil {
-				return fmt.Errorf("run: -download: %w", err)
+				// The request was sent (and its post-request script ran), so
+				// this is reported as that request's failure through the
+				// normal output path -- returning here instead would leave
+				// -json with no output at all.
+				outcome.Result.Err = fmt.Errorf("-download: could not save the response body (%s): %w", outcome.Result.Status, err)
+			} else {
+				outcome.DownloadPath = *download
 			}
-			outcome.DownloadPath = *download
 		}
 		switch {
 		case *jsonOutput:

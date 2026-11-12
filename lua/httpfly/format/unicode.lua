@@ -49,6 +49,17 @@ local function pad(text, width)
   return text .. string.rep(" ", width - vim.fn.strdisplaywidth(text))
 end
 
+-- appends a possibly multi-line value (shared.split_lines) to `out`, one
+-- buffer line per line: the first prefixed with `first_prefix`, the rest
+-- with `rest_prefix` (defaults to `first_prefix`), all highlighted with
+-- `group`
+local function append_lines(out, highlights, value, group, first_prefix, rest_prefix)
+  for i, line in ipairs(shared.split_lines(value)) do
+    table.insert(out, (i == 1 and first_prefix or rest_prefix or first_prefix) .. line)
+    highlights[#highlights + 1] = { #out, 0, -1, group }
+  end
+end
+
 -- records a highlight span for the line just appended to `out`; col
 -- offsets are byte offsets (Lua's # on a string is a byte count, which is
 -- exactly what nvim_buf_add_highlight expects, so this works correctly
@@ -81,8 +92,9 @@ local function append_headers_table(out, truncations, highlights, headers)
   local col2_w = vim.fn.strdisplaywidth(col2_header)
   for _, k in ipairs(keys) do
     local display, full = shared.truncate(shared.header_value(headers[k]))
-    rows[#rows + 1] = { k, display, full }
-    col1_w = math.max(col1_w, vim.fn.strdisplaywidth(k))
+    local key = shared.one_line(k)
+    rows[#rows + 1] = { key, display, full }
+    col1_w = math.max(col1_w, vim.fn.strdisplaywidth(key))
     col2_w = math.max(col2_w, vim.fn.strdisplaywidth(display))
   end
 
@@ -125,7 +137,11 @@ local function body_block(out, highlights, body, headers)
   -- request.body reflects that); drop the \r so lines don't render as ^M
   local text = body:gsub("\r\n", "\n")
   local json_tokens
-  if lang == "json" then
+  -- json.pretty is a bracket scanner that never fails, so it would reflow
+  -- a non-JSON body that merely claims to be JSON ("Not found: {nope}")
+  -- into garbage -- only actual JSON is pretty-printed, anything else is
+  -- shown as it is
+  if lang == "json" and pcall(vim.json.decode, body) then
     json_tokens = {}
     local ok, pretty = pcall(json.pretty, body, json_tokens)
     if ok and pretty and pretty ~= "" then
@@ -197,7 +213,7 @@ function M.render(decoded, cmd_str)
   for _, req in ipairs(decoded) do
     local rreq = req.request or {}
     local resp = req.response
-    local title = req.name
+    local title = shared.one_line(req.name or "")
     local heavy_rule = string.rep(RULE_HEAVY, math.max(vim.fn.strdisplaywidth(title) + 2, 20))
 
     table.insert(out, heavy_rule)
@@ -212,16 +228,15 @@ function M.render(decoded, cmd_str)
       table.insert(out, "▸ Error")
       hl_line(highlights, out, "Title")
       table.insert(out, "")
-      table.insert(out, "  " .. tostring(req.error))
-      hl_line(highlights, out, "DiagnosticError")
+      append_lines(out, highlights, req.error, "DiagnosticError", "  ")
       table.insert(out, "")
     end
 
     if resp then
       local og = outcome_group(resp.status_code)
       local badge = status_badge(resp.status_code)
-      local method = rreq.method or "?"
-      local url = rreq.url or "?"
+      local method = shared.one_line(rreq.method or "?")
+      local url = shared.one_line(rreq.url or "?")
       local status_text = tostring(resp.status_code or "?")
       local prefix = string.format("%s %s %s → ", badge, method, url)
       table.insert(out, string.format("%s%s (%dms)", prefix, status_text, req.duration_ms or 0))
@@ -254,8 +269,7 @@ function M.render(decoded, cmd_str)
       if resp.download_path then
         table.insert(out, "Downloaded to")
         hl_line(highlights, out, "Statement")
-        table.insert(out, "  " .. resp.download_path)
-        hl_line(highlights, out, "DiagnosticOk")
+        append_lines(out, highlights, resp.download_path, "DiagnosticOk", "  ")
         table.insert(out, "")
       else
         table.insert(out, "Body")
@@ -265,8 +279,8 @@ function M.render(decoded, cmd_str)
       end
 
       if req.script_error then
-        table.insert(out, "  ⚠ script error: " .. tostring(req.script_error))
-        hl_line(highlights, out, "DiagnosticWarn")
+        -- a gopher-lua error carries a multi-line stack traceback
+        append_lines(out, highlights, req.script_error, "DiagnosticWarn", "  ⚠ script error: ", "    ")
         table.insert(out, "")
       end
     end
@@ -276,8 +290,7 @@ function M.render(decoded, cmd_str)
       hl_line(highlights, out, "Title")
       table.insert(out, "")
       for _, line in ipairs(req.trace) do
-        table.insert(out, "  " .. tostring(line))
-        hl_line(highlights, out, "Comment")
+        append_lines(out, highlights, line, "Comment", "  ")
       end
       table.insert(out, "")
     end

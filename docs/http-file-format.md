@@ -31,7 +31,8 @@ A block is, in order:
    (`scheme://host[:port]/path`). No scheme is guessed and no `Host`
    header is spliced in, so write the whole URL. A long URL can be
    [split across several lines](#multiline-urls).
-3. Zero or more header lines: `Name: Value`.
+3. Zero or more header lines: `Name: Value`. A `Host` header is an
+   error: the host is always the URL's, so write the real one there.
 4. An optional blank line, then everything else in the block is the request
    body verbatim (leading/trailing blank lines trimmed; blank lines and
    indentation *within* the body are preserved).
@@ -351,7 +352,7 @@ file, run `bin/httpfly validate file.http` (see [Backend](backend.md#validate)).
 
 | Severity | Examples |
 |---|---|
-| `ERROR` (blocks the request / fails validation) | Missing or empty `@name`; the same `@name` used by more than one request in the file; a separator-line name that conflicts with an explicit `# @name` in the same block; request line that isn't `METHOD URL [PROTO]`; relative URL; malformed header line (no `:`); `@proxy` that isn't absolute or has an unsupported scheme; `@name`/`@lang`/certificate metadata declared in the prelude; `@clientCertificateKey` without `@clientCertificate`; `# @key` metadata placed among the headers instead of before the request line; a malformed or unterminated script block; a script with invalid Lua syntax; a variable reference cycle (`@a = {{b}}`, `@b = {{a}}`). |
+| `ERROR` (blocks the request / fails validation) | Missing or empty `@name`; the same `@name` used by more than one request in the file; a separator-line name that conflicts with an explicit `# @name` in the same block; request line that isn't `METHOD URL [PROTO]`; relative URL; malformed header line (no `:`); a `Host` header (the host always comes from the URL); `@proxy` that isn't absolute or has an unsupported scheme; `@name`/`@lang`/certificate metadata declared in the prelude; `@clientCertificateKey` without `@clientCertificate`; `# @key` metadata placed among the headers instead of before the request line; a malformed or unterminated script block; a script with invalid Lua syntax; a variable reference cycle (`@a = {{b}}`, `@b = {{a}}`). |
 | `WARN` (still usable, just worth knowing) | Unknown `@key`; non-standard HTTP method; unrecognized `PROTO` string; `@lang` set to something other than `lua`; undefined `{{variable}}`; a `< path/to/file` body reference or certificate file that couldn't be read. |
 
 [`examples/invalid.http`](examples/invalid.http) demonstrates each of

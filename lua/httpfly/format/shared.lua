@@ -15,17 +15,41 @@ function M.extract_json(text)
   return text:sub(start)
 end
 
--- truncates long single-line values (a JWT in an Authorization header
--- would otherwise stretch the headers table far past the window width);
--- returns display text plus the full original text if truncation
--- happened, nil otherwise
+-- splits a value that may span several lines (a script error's
+-- traceback, a multi-line variable value, ...) into lines that are safe
+-- for nvim_buf_set_lines, which rejects an item containing "\n" outright.
+-- Trailing newlines don't add empty lines, and tabs become two spaces so a
+-- Lua traceback's indentation survives in the buffer.
+function M.split_lines(value)
+  local text = tostring(value):gsub("\r\n", "\n"):gsub("\n+$", ""):gsub("\t", "  ")
+  return vim.split(text, "\n", { plain = true })
+end
+
+-- squeezes a value onto one line, for places that can only hold one (a
+-- table cell, a title): line breaks become a visible "↵", tabs and stray
+-- "\r" a space
+function M.one_line(value)
+  local text = tostring(value):gsub("\r?\n", "↵"):gsub("[\r\t]", " ")
+  return text
+end
+
+-- truncates long values (a JWT in an Authorization header would otherwise
+-- stretch the headers table far past the window width) to
+-- max_header_value_len characters, cutting on a character boundary so a
+-- multi-byte UTF-8 character is never split, and squeezes a multi-line one
+-- onto a single line; returns display text plus the full original text if
+-- either happened, nil otherwise
 function M.truncate(value)
   value = tostring(value)
+  local display = M.one_line(value)
   local max_len = config.options.max_header_value_len
-  if #value <= max_len then
+  if vim.fn.strchars(display) > max_len then
+    display = vim.fn.strcharpart(display, 0, max_len) .. "…"
+  end
+  if display == value then
     return value, nil
   end
-  return value:sub(1, max_len) .. "…", value
+  return display, value
 end
 
 -- classifies an HTTP status code the same way across renderers; each

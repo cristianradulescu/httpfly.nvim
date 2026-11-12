@@ -87,3 +87,48 @@ func TestTokenizeUnterminatedDoubleQuoteErrors(t *testing.T) {
 		t.Fatal("expected an error for an unterminated double-quoted string")
 	}
 }
+
+func TestTokenizeANSICQuoting(t *testing.T) {
+	got, err := Tokenize(`curl 'https://x' --data-raw $'{"msg":"it\'s \\"quoted\\"\nline2\ttab"}' -H $'X-Esc: \a\b\f\v\e\r|\x41\x4a\x7|é€|\U0001F600|\101\60\0012|\?|\z|\x|\u'`)
+	if err != nil {
+		t.Fatalf("Tokenize: %v", err)
+	}
+	want := []string{
+		"curl", "https://x",
+		"--data-raw", "{\"msg\":\"it's \\\"quoted\\\"\nline2\ttab\"}",
+		"-H", "X-Esc: \a\b\f\v\x1b\r|AJ\x07|é€|😀|A0\x012|?|\\z|\\x|\\u",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %#v\nwant %#v", got, want)
+	}
+}
+
+func TestTokenizeANSICQuotingJoinsAdjacentSpans(t *testing.T) {
+	got, err := Tokenize(`-d a=$'1\n'"2"'3' $'\''`)
+	if err != nil {
+		t.Fatalf("Tokenize: %v", err)
+	}
+	if want := []string{"-d", "a=1\n23", "'"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+func TestTokenizeDollarOutsideANSICIsLiteral(t *testing.T) {
+	// Only $' starts ANSI-C quoting; a "$" inside single or double quotes,
+	// or before anything else, is just a character.
+	got, err := Tokenize(`'$'"a\$'b'" c$d`)
+	if err != nil {
+		t.Fatalf("Tokenize: %v", err)
+	}
+	if want := []string{`$a$'b'`, "c$d"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+func TestTokenizeUnterminatedANSICQuoteErrors(t *testing.T) {
+	for _, s := range []string{`curl $'abc`, `curl $'abc\'`} {
+		if _, err := Tokenize(s); err == nil {
+			t.Errorf("%q: expected an error for an unterminated $'...' string", s)
+		}
+	}
+}

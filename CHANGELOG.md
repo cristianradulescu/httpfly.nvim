@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `:HttpCancel` (`<leader>hx`) stops a send that's still running,
+  including the rest of a `:HttpSendAll` that sends requests one by one.
+  While a send is running, another `:HttpSend`/`:HttpSendAll` is refused
+  with a warning instead of starting a second one alongside it.
+- `:HttpEnv <Tab>` completes environment names from both env files.
+- `history_limit` option (e.g. `history_limit = 100`) to keep only the
+  newest files in `.httpfly/history/`. By default every file is kept.
+- `convert from-curl` understands bash `$'...'` quoting, which Chrome's
+  "Copy as cURL" uses for a body with quotes or newlines, and short flags
+  written together or with their value attached (`-sSL`, `-XPOST`,
+  `-H'Accept: */*'`, `-uuser:pw`).
 - Clearer send errors: a request that fails to send now says which phase
   it failed in and which proxy it went through, e.g. `EOF (while waiting
   for the response, via proxy http://localhost:3128)`.
@@ -28,6 +39,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A `Host` header is now a validation error. It was silently dropped
+  (the host always comes from the URL) while being shown as sent; put
+  the real host in the URL instead.
+- `>{%` without a space now opens a post-request script, like `<{%`
+  already did for pre-request scripts. It used to be sent as part of the
+  body.
+- History files are created readable only by you (`0600`), in a `0700`
+  directory if the plugin creates it.
+- The cursor stays in the `.http` file after a send, also on the first
+  one, which opens the result split.
+- Header values in the result pane are truncated at
+  `max_header_value_len` characters rather than bytes, and a multi-line
+  value is shown on one line with `↵` (`K` shows it in full).
 - `@proxy` with an unsupported scheme (anything but `http`, `https`,
   `socks5`, `socks5h`) is now a validation error, instead of failing at
   send time with a cryptic error such as `unexpected EOF`.
@@ -65,6 +89,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The result pane no longer gets stuck on "Running: ..." when a script
+  error (which carries a multi-line stack traceback) or another
+  multi-line value is shown; `:HttpEnvVars` no longer fails on a
+  variable with a newline in its value.
+- A `{{variable}}`'s value is never taken for a `< path` file reference.
+  A value containing a `< /some/file` line, such as a token taken from a
+  response, used to splice that file into the request body.
+- A number or boolean in `http-client.env.json` (`"port": 8080`) no
+  longer makes the whole file fail to load; it's used exactly as
+  written, and `:HttpEnvVars` shows it the same way. `null`, an object or
+  an array is an error naming the file, environment and variable.
+- `:HttpEnv` and `:HttpEnvVars` name the env file and the JSON error
+  when the file isn't valid JSON, instead of reporting no environments.
+- A body with a JSON content type that isn't actually JSON is shown as
+  it is, instead of being reflowed into nonsense.
+- Truncated header values are no longer cut in the middle of a
+  multi-byte character.
+- `.httpfly/state.json` is replaced atomically, so reading it while a
+  script is saving a variable never sees a half-written file.
+- A `-download` file that can't be written (e.g. a missing directory) is
+  now that request's error, in `-json` output too, instead of ending the
+  run with no output after the request was already sent.
 - Two requests with the same `@name` in one file are now an error;
   previously `:HttpSend` could silently send the wrong one.
 - Bodies with CRLF line endings no longer show a trailing `^M` on every

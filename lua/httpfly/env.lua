@@ -1,5 +1,6 @@
 local config = require("httpfly.config")
 local session = require("httpfly.session")
+local shared = require("httpfly.format.shared")
 
 local M = {}
 
@@ -11,16 +12,122 @@ local selected = {}
 -- someone names "shared" (matches httpfly's internal/env.go)
 local SHARED_KEY = "$shared"
 
+-- wraps every number literal outside a JSON string in quotes, so that it
+-- decodes to its literal text ("8080", "1.50", "1e3") -- the form httpfly
+-- uses it in -- rather than to a Lua number that tostring() might
+-- reformat. Only ever applied to text that already decoded fine as-is.
+local function quote_numbers(text)
+  local parts, pos, i = {}, 1, 1
+  while true do
+    local s = text:find('[%"%-%d]', i)
+    if not s then
+      break
+    end
+    if text:sub(s, s) == '"' then
+      -- skip the whole string, honoring backslash escapes
+      local j = s + 1
+      while true do
+        local q = text:find('[%"\\]', j)
+        if not q then
+          return text
+        end
+        if text:sub(q, q) == "\\" then
+          j = q + 2
+        else
+          i = q + 1
+          break
+        end
+      end
+    else
+      local _, e = text:find("^[%-%+%deE%.]+", s)
+      table.insert(parts, text:sub(pos, s - 1))
+      table.insert(parts, '"' .. text:sub(s, e) .. '"')
+      pos, i = e + 1, e + 1
+    end
+  end
+  table.insert(parts, text:sub(pos))
+  return table.concat(parts)
+end
+
+local function is_object(v)
+  return type(v) == "table" and (next(v) == nil or not vim.islist(v))
+end
+
+-- checks a decoded env file the way httpfly's internal/env does: a JSON
+-- object of environments, each an object of variables whose values are
+-- strings, numbers or booleans (numbers already strings, see
+-- quote_numbers()). Booleans are turned into "true"/"false" in place.
+local function check_env_file(path, decoded)
+  if not is_object(decoded) then
+    return path .. ": expected a JSON object of environments"
+  end
+  for name, vars in pairs(decoded) do
+    if vars ~= vim.NIL then
+      if not is_object(vars) then
+        return string.format("%s: environment %q must be a JSON object of variables", path, name)
+      end
+      for key, value in pairs(vars) do
+        local problem
+        if value == vim.NIL then
+          problem = "null is not a valid value"
+        elseif type(value) == "table" then
+          problem = (next(value) ~= nil and vim.islist(value)) and "an array is not a valid value"
+            or "an object is not a valid value"
+        elseif type(value) == "boolean" then
+          vars[key] = tostring(value)
+        end
+        if problem then
+          return string.format(
+            "%s: environment %q, variable %q: %s (use a string, number or boolean)",
+            path,
+            name,
+            key,
+            problem
+          )
+        end
+      end
+    end
+  end
+end
+
+-- reads one env file: (decoded, nil) on success, ({}, nil) for a file
+-- that doesn't exist (that's normal -- either file may be missing), and
+-- (nil, message) for one that can't be read, isn't valid JSON, or holds a
+-- value httpfly would reject -- so the picker and :HttpEnvVars can say
+-- what's wrong instead of reporting "no environments found".
 local function read_json(path)
-  local ok_read, content = pcall(vim.fn.readfile, path)
-  if not ok_read then
+  if not path or not vim.uv.fs_stat(path) then
     return {}
   end
-  local ok_decode, decoded = pcall(vim.json.decode, table.concat(content, "\n"))
-  if not ok_decode or type(decoded) ~= "table" then
-    return {}
+  local f, open_err = io.open(path, "rb")
+  if not f then
+    return nil, "httpfly: can't read " .. path .. ": " .. tostring(open_err)
+  end
+  local content = f:read("*a")
+  f:close()
+  local ok, err = pcall(vim.json.decode, content)
+  if not ok then
+    return nil, "httpfly: " .. path .. " is not valid JSON: " .. tostring(err)
+  end
+  local decoded = vim.json.decode(quote_numbers(content))
+  local problem = check_env_file(path, decoded)
+  if problem then
+    return nil, "httpfly: " .. problem
   end
   return decoded
+end
+
+-- both env files for a buffer, or nil plus the first file's error message
+local function read_env_files(bufnr)
+  local public, err = read_json(M.env_file_for_buf(bufnr))
+  if not public then
+    return nil, nil, err
+  end
+  local private, private_err = read_json(M.private_env_file_for_buf(bufnr))
+  if not private then
+    return nil, nil, private_err
+  end
+  return public, private
 end
 
 local function no_env_file_msg()
@@ -187,7 +294,10 @@ end
 -- state; `env_keys` is the set of keys that already had a value from the
 -- env files alone, before persisted state was applied -- the two together
 -- let callers tell "session added a new var" apart from "session overrode
--- an existing env var"
+-- an existing env var". Values are the strings httpfly itself would use
+-- (a number as written in the file, a boolean as "true"/"false"). If an
+-- env file is unreadable or invalid, everything is nil except a fifth
+-- return value: the message saying why.
 function M.vars(bufnr)
   bufnr = bufnr or 0
   local env_file = M.env_file_for_buf(bufnr)
@@ -199,8 +309,12 @@ function M.vars(bufnr)
     return nil
   end
 
+  local public, private, err = read_env_files(bufnr)
+  if not public then
+    return nil, nil, nil, nil, err
+  end
   local vars = {}
-  merge_env(vars, read_json(env_file), read_json(M.private_env_file_for_buf(bufnr)), name)
+  merge_env(vars, public, private, name)
 
   local env_keys = {}
   for k in pairs(vars) do
@@ -231,7 +345,7 @@ local function render_vars(name, vars, session_keys, env_keys)
   end
   table.sort(keys)
 
-  local title = " Environment: " .. name
+  local title = " Environment: " .. shared.one_line(name)
   local rule = string.rep("━", math.max(vim.fn.strdisplaywidth(title) + 1, 20))
   local lines = { rule, title, rule, "" }
   local highlights = {
@@ -245,15 +359,20 @@ local function render_vars(name, vars, session_keys, env_keys)
     if session_keys[k] then
       marker = env_keys[k] and "  (overridden by session)" or "  (session)"
     end
-    table.insert(lines, k .. marker)
-    table.insert(highlights, { #lines - 1, 0, #k, "Identifier" })
+    local key = shared.one_line(k)
+    table.insert(lines, key .. marker)
+    table.insert(highlights, { #lines - 1, 0, #key, "Identifier" })
     if marker ~= "" then
-      table.insert(highlights, { #lines - 1, #k, #k + #marker, "WarningMsg" })
+      table.insert(highlights, { #lines - 1, #key, #key + #marker, "WarningMsg" })
     end
-    -- value on its own indented line so long unbroken strings like JWTs
-    -- wrap naturally in the window instead of pushing the name off-screen
-    table.insert(lines, "  " .. tostring(vars[k]))
-    table.insert(highlights, { #lines - 1, 0, -1, "String" })
+    -- value on its own indented line(s) so long unbroken strings like JWTs
+    -- wrap naturally in the window instead of pushing the name off-screen;
+    -- a multi-line value (e.g. cmd.exec output) gets one line per line,
+    -- since a buffer line can't hold a newline
+    for _, line in ipairs(shared.split_lines(vars[k])) do
+      table.insert(lines, "  " .. line)
+      table.insert(highlights, { #lines - 1, 0, -1, "String" })
+    end
     table.insert(lines, "")
   end
 
@@ -267,7 +386,11 @@ end
 
 function M.show_vars(bufnr)
   bufnr = bufnr or 0
-  local vars, name, session_keys, env_keys = M.vars(bufnr)
+  local vars, name, session_keys, env_keys, err = M.vars(bufnr)
+  if err then
+    vim.notify(err, vim.log.levels.ERROR)
+    return
+  end
   if not vars then
     vim.notify("httpfly: no environment selected (use :HttpEnv)", vim.log.levels.WARN)
     return
@@ -328,7 +451,12 @@ function M.pick(bufnr)
     return
   end
 
-  local names = read_env_names(read_json(env_file), read_json(M.private_env_file_for_buf(bufnr)))
+  local public, private, err = read_env_files(bufnr)
+  if not public then
+    vim.notify(err, vim.log.levels.ERROR)
+    return
+  end
+  local names = read_env_names(public, private)
   if #names == 0 then
     vim.notify("httpfly: no environments found in " .. vim.fn.fnamemodify(env_file, ":h"), vim.log.levels.WARN)
     return
@@ -341,6 +469,21 @@ function M.pick(bufnr)
     selected[env_file] = choice
     vim.notify("httpfly: environment set to '" .. choice .. "'", vim.log.levels.INFO)
   end)
+end
+
+-- :HttpEnv's argument completion: environment names from both files that
+-- start with what's typed so far. An unreadable or invalid file just
+-- contributes nothing here; the picker/:HttpEnvVars report it.
+function M.complete(arglead, bufnr)
+  bufnr = bufnr or 0
+  if not M.env_file_for_buf(bufnr) then
+    return {}
+  end
+  local public = read_json(M.env_file_for_buf(bufnr))
+  local private = read_json(M.private_env_file_for_buf(bufnr))
+  return vim.tbl_filter(function(name)
+    return vim.startswith(name, arglead or "")
+  end, read_env_names(public, private))
 end
 
 return M

@@ -298,6 +298,60 @@ func TestAnalyzePostRequestScriptCapturedAndSeparatedFromBody(t *testing.T) {
 	}
 }
 
+func TestAnalyzePostRequestScriptOpenLineAcceptsSpacingVariants(t *testing.T) {
+	for _, open := range []string{"> {%", ">{%", ">   {%", "  >\t{%  "} {
+		src := "###\n# @name Post\nPOST http://localhost:8080/post HTTP/1.1\n\n{\"a\": 1}\n\n" + open + "\n  client.global:set(\"x\", 1)\n%}\n"
+		result, err := Analyze(strings.NewReader(src))
+		if err != nil {
+			t.Fatalf("%q: Analyze: %v", open, err)
+		}
+		req := result.Blocks[0].Request
+		if want := "{\"a\": 1}"; req.Body != want {
+			t.Errorf("%q: Body = %q, want %q (script must not be sent as body)", open, req.Body, want)
+		}
+		if want := "  client.global:set(\"x\", 1)"; req.PostScript != want {
+			t.Errorf("%q: PostScript = %q, want %q", open, req.PostScript, want)
+		}
+	}
+
+	// Anything else starting with ">" is still just body text.
+	src := "###\n# @name Post\nPOST http://localhost:8080/post HTTP/1.1\n\n> quoted\n>> {%\n"
+	result, err := Analyze(strings.NewReader(src))
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	if req := result.Blocks[0].Request; req.PostScript != "" || req.Body != "> quoted\n>> {%" {
+		t.Errorf("Body = %q, PostScript = %q, want both lines kept as body and no script", req.Body, req.PostScript)
+	}
+}
+
+func TestAnalyzeHostHeaderErrors(t *testing.T) {
+	for _, line := range []string{"Host: api.example.com", "host: api.example.com", "HOST:api.example.com:8443"} {
+		src := "###\n# @name Get\nGET http://10.0.0.5/get HTTP/1.1\n" + line + "\nAccept: application/json\n"
+		result, err := Analyze(strings.NewReader(src))
+		if err != nil {
+			t.Fatalf("Analyze: %v", err)
+		}
+		block := result.Blocks[0]
+		issue := findIssue(block.Issues, "header")
+		if issue == nil || issue.Severity != SeverityError || !strings.Contains(issue.Message, "Host header can't be overridden") || !strings.Contains(issue.Message, "URL") {
+			t.Errorf("%q: issues = %+v, want a Host header error pointing at the URL", line, block.Issues)
+		}
+		if len(block.Request.Headers) != 1 || block.Request.Headers[0].Name != "Accept" {
+			t.Errorf("%q: Headers = %+v, want only Accept", line, block.Request.Headers)
+		}
+	}
+
+	// A header that merely contains "host" in its name is fine.
+	result, err := Analyze(strings.NewReader("###\n# @name Get\nGET http://localhost:8080/get HTTP/1.1\nX-Forwarded-Host: example.com\n"))
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	if result.HasErrors() {
+		t.Errorf("X-Forwarded-Host: issues = %+v, want none", result.Blocks[0].Issues)
+	}
+}
+
 func TestAnalyzeUnterminatedPreScriptErrors(t *testing.T) {
 	src := "###\n# @name Get\n< {%\n  request.variables:set(\"id\", 1)\nGET http://localhost:8080/get HTTP/1.1\n"
 	result, err := Analyze(strings.NewReader(src))

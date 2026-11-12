@@ -24,6 +24,11 @@ environment names, plus one optional reserved key, `$shared`:
 ```
 
 - Each environment is a flat `{ "variable": "value" }` object.
+- A value can be a string, a number or a boolean. Numbers and booleans
+  are used exactly as written: `"port": 8080` is the same as
+  `"port": "8080"`, `1.50` stays `1.50`, and `true` is `true`. `null`, an
+  object or an array is an error naming the file, environment and
+  variable.
 - `$shared` holds defaults for *every* environment. An environment's own
   value wins when both define the same name. `$shared` can't be selected
   as an environment itself.
@@ -82,7 +87,10 @@ Precedence, lowest to highest: public `$shared` < public `<env>` < private
 ## Selecting one
 
 - `:HttpEnv` opens a picker listing every environment from both files.
-- `:HttpEnv dev` selects one directly.
+- `:HttpEnv dev` selects one directly; Tab completes the names.
+- If either file isn't valid JSON, or holds a value that isn't a string,
+  number or boolean, the picker and `:HttpEnvVars` show an error naming
+  the file and the problem.
 - `:HttpEnvVars` shows the resolved variables of the selected environment,
   including values persisted by scripts, which are marked `(session)` or
   `(overridden by session)`.

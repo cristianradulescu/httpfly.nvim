@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -103,6 +105,48 @@ func TestRunDownloadFailsClearlyWhenParentDirMissing(t *testing.T) {
 	err := runCommand([]string{"-download", missingDir, path}, &stdout, io.Discard)
 	if err == nil {
 		t.Fatal("expected an error when the download path's parent directory doesn't exist")
+	}
+}
+
+func TestRunDownloadWriteFailureIsTheRequestsError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("data"))
+	}))
+	defer srv.Close()
+
+	path := writeHTTPFile(t, "###\n# @name Get\nGET "+srv.URL+" HTTP/1.1\n")
+	target := filepath.Join(t.TempDir(), "does-not-exist", "out.bin")
+
+	// -json: still a complete JSON array, with the failure as the
+	// request's own "error", and a failing exit status.
+	var stdout bytes.Buffer
+	err := runCommand([]string{"-download", target, "-json", path}, &stdout, io.Discard)
+	if !errors.Is(err, ErrSilent) {
+		t.Fatalf("runCommand err = %v, want ErrSilent (a failed request in -json mode)", err)
+	}
+	var results []jsonResult
+	if err := json.Unmarshal(stdout.Bytes(), &results); err != nil {
+		t.Fatalf("stdout isn't a JSON array (%v): %q", err, stdout.String())
+	}
+	if len(results) != 1 {
+		t.Fatalf("got %d results, want 1: %+v", len(results), results)
+	}
+	if got := results[0].Error; !strings.Contains(got, "-download") || !strings.Contains(got, "200 OK") || !strings.Contains(got, target) {
+		t.Errorf("error = %q, want it to name -download, the response status and the target path", got)
+	}
+	if results[0].Response != nil {
+		t.Errorf("response = %+v, want none alongside an error", results[0].Response)
+	}
+
+	// Plain output: the same error under the request, and the usual
+	// "N of M request(s) failed" summary.
+	stdout.Reset()
+	err = runCommand([]string{"-download", target, path}, &stdout, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "1 of 1 request(s) failed") {
+		t.Errorf("runCommand err = %v, want the failure summary", err)
+	}
+	if got := stdout.String(); !strings.Contains(got, "=== Get ===") || !strings.Contains(got, "error: -download: could not save the response body") {
+		t.Errorf("stdout = %q, want the request printed with its -download error", got)
 	}
 }
 
