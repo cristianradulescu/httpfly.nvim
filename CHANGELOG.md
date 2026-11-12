@@ -73,6 +73,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as in JetBrains HTTP Client, in env files, `@key = value` lines and
   `client.global`. Previously such a placeholder was sent as literal text
   without being reported as undefined.
+- `{% ... %}` scripts are highlighted as Lua with the tree-sitter `http`
+  parser. They were highlighted as JavaScript, and a pre-request script
+  right after `# @name` wasn't highlighted at all.
 
 ### Removed
 

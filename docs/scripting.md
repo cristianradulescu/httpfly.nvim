@@ -30,6 +30,13 @@ GET http://localhost:8080/uuid HTTP/1.1
 
 A Lua syntax error is reported before anything in the file is sent.
 
+With the tree-sitter `http` parser installed (nvim-treesitter's
+`:TSInstall http`), scripts are highlighted as Lua. httpfly replaces the
+parser's `injections` query on load: the stock one highlights scripts as
+JavaScript. A `queries/http/injections.scm` of your own is overridden
+too; call `vim.treesitter.query.set("http", "injections", ...)` after
+httpfly loads to replace it again.
+
 ## Object model
 
 | Global | Available in | Meaning |

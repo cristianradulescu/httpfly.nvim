@@ -6,6 +6,8 @@ vim.g.loaded_httpfly = true
 local env = require("httpfly.env")
 local runner = require("httpfly.runner")
 
+require("httpfly.treesitter").setup()
+
 vim.api.nvim_create_user_command("HttpEnv", function(opts)
   if opts.args ~= "" then
     env.set(opts.args, 0)

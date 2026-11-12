@@ -197,6 +197,15 @@ session-clear, gated by `config.options.keymaps`. There is no dedicated
 download keymap/command — `# @download` is picked up automatically by
 `:HttpSend`/`:HttpSendAll`.
 
+Script highlighting: `plugin/httpfly.lua` calls `httpfly.treesitter.setup()`,
+which replaces the tree-sitter `http` injections query via
+`vim.treesitter.query.set` so `{% %}` scripts inject as Lua (the stock query
+defaults to JavaScript). It's not a shipped `queries/http/injections.scm`
+because the first non-`; extends` file on the runtimepath wins, and lazy.nvim
+puts `stdpath("data")/site`, where nvim-treesitter links its queries, ahead
+of every plugin. It must run before a buffer's parser exists (the parser
+reads the query once), which plugin load does, lazy-loaded on `ft` or not.
+
 ## Manual verification
 
 `make check` covers the backend and Lua formatting; there's no automated
