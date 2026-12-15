@@ -243,6 +243,15 @@ puts `stdpath("data")/site`, where nvim-treesitter links its queries, ahead
 of every plugin. It must run before a buffer's parser exists (the parser
 reads the query once), which plugin load does, lazy-loaded on `ft` or not.
 
+Snippets: `snippets/http.json` (VS Code format). `plugin/httpfly.lua` calls
+`httpfly.blink.setup()`, an `InsertEnter` autocmd that, in an `http` buffer
+once `blink.cmp` is loaded, adds a provider (`blink.cmp.sources.snippets`,
+`preset = "default"`, `search_paths` = that directory) via blink's
+`add_source_provider`/`add_filetype_source`, then deletes itself. Not at
+plugin load: blink's `setup()` replaces its config table, dropping a
+provider added before it, and blink is often lazy-loaded on `InsertEnter`.
+Gated by the `snippets` option.
+
 ## Manual verification
 
 `make check` covers the backend and Lua formatting; there's no automated

@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unnamed register without a clipboard) and opened in a scratch buffer to
   review or edit before posting -- it includes request headers such as
   `Authorization` as sent.
+- Script snippets, offered automatically in blink.cmp when it's installed
+  (`snippets = false` turns that off): `post200`, a post-request script
+  that decodes the JSON body on a 200 and raises a script error
+  otherwise, and `preset`, a pre-request script that sets a
+  `client.global` variable. They're in `snippets/http.json` (VS Code
+  format) for other snippet engines. See
+  [Scripting](docs/scripting.md#snippets).
 
 ## [0.4.0] - 2026-11-13
 

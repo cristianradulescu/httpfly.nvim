@@ -1,0 +1,31 @@
+{
+  "httpfly post-request: check status, decode JSON": {
+    "prefix": "post200",
+    "body": [
+      "> {%",
+      "  local status = response.status",
+      "  if status == 200 then",
+      "    local data, err = require(\"json\").decode(response.body)",
+      "    if not data then",
+      "      error(\"response body is not JSON: \" .. err, 0)",
+      "    end",
+      "    client.global:set(\"${1:name}\", data.${2:field})",
+      "  else",
+      "    error((\"expected 200, got %d\"):format(status), 0)",
+      "  end",
+      "%}",
+      "$0"
+    ],
+    "description": "Post-request script: decode the JSON body on a 200, raise a script error otherwise"
+  },
+  "httpfly pre-request: set a variable": {
+    "prefix": "preset",
+    "body": [
+      "< {%",
+      "  client.global:set(\"${1:name}\", \"${2:value}\")",
+      "%}",
+      "$0"
+    ],
+    "description": "Pre-request script: set a client.global variable for {{name}} placeholders"
+  }
+}

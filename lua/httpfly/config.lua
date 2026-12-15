@@ -9,6 +9,7 @@ M.defaults = {
   timeout = nil, -- per-request timeout passed as httpfly's "-timeout", e.g. "2m"; nil = httpfly's default (30s)
   verbose = false, -- pass httpfly's "-v": show a connection trace (DNS, connect, proxy, TLS, redirects) per request
   history_limit = nil, -- keep only the newest N files in .httpfly/history/ after each save; nil = keep all
+  snippets = true, -- register snippets/http.json as a blink.cmp source for http buffers, when blink.cmp is installed
 }
 
 M.options = vim.deepcopy(M.defaults)

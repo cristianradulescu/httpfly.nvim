@@ -55,6 +55,7 @@ require("httpfly").setup({
   timeout = nil,                                     -- per-request timeout, e.g. "2m"; nil = 30s
   verbose = false,                                   -- show a connection trace per request (DNS, proxy, TLS, redirects)
   history_limit = nil,                               -- keep only the newest N files in .httpfly/history/; nil = keep all
+  snippets = true,                                   -- offer the script snippets in blink.cmp, if installed
 })
 ```
 
@@ -131,8 +132,9 @@ Add it to your `.gitignore`:
   variables, file uploads
 - [Environments](docs/environments.md): `http-client.env.json`, private
   overrides, and how the file is found
-- [Scripting](docs/scripting.md): Lua pre-/post-request scripts and
-  persisted variables
+- [Scripting](docs/scripting.md): Lua pre-/post-request scripts,
+  persisted variables, and [snippets](docs/scripting.md#snippets) for
+  blink.cmp
 - [Examples](docs/examples/): runnable `.http` files. Run
   `make httpbin-up` first for a local test server (needs Docker).
 - [Backend](docs/backend.md): how the plugin runs httpfly, its command

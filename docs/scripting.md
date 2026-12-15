@@ -37,6 +37,26 @@ JavaScript. A `queries/http/injections.scm` of your own is overridden
 too; call `vim.treesitter.query.set("http", "injections", ...)` after
 httpfly loads to replace it again.
 
+## Snippets
+
+`snippets/http.json` in the plugin directory holds VS Code-style snippets
+for the two most common scripts:
+
+| Prefix | Expands to |
+|---|---|
+| `post200` | A post-request script that decodes the JSON body when the status is 200 (with a placeholder line that stores a field with `client.global:set`), and raises a script error for any other status or a body that isn't JSON. |
+| `preset` | A pre-request script that sets a `client.global` variable, for a `{{name}}` placeholder in the request. |
+
+With [blink.cmp](https://github.com/saghen/blink.cmp) installed, httpfly
+registers them as a snippet source of its own (`httpfly` in the menu) for
+`http` buffers: no blink configuration needed. It does so the first time
+you enter insert mode in an `.http` file, so it works whether blink is
+loaded at startup or lazily. Set `snippets = false` in `setup()` to turn
+it off.
+
+Any other snippet engine that reads VS Code-format files (LuaSnip's
+`from_vscode` loader with `paths`, for example) can load the same file.
+
 ## Object model
 
 | Global | Available in | Meaning |
