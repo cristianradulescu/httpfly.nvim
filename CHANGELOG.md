@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `:HttpExport` (`<leader>hm`) exports the last result as Markdown, e.g.
+  to paste into a Jira comment: per request the method and URL, status,
+  request headers and body, response headers and body (JSON
+  pretty-printed). It's copied to the clipboard (`+` register, or the
+  unnamed register without a clipboard) and opened in a scratch buffer to
+  review or edit before posting -- it includes request headers such as
+  `Authorization` as sent.
+
 ## [0.4.0] - 2026-11-13
 
 ### Added

@@ -67,6 +67,7 @@ In a `.http` file:
 | `:HttpSend`         | `<leader>hs` | Send the request under the cursor                 |
 | `:HttpSendAll`      | `<leader>ha` | Send every request in the file                    |
 | `:HttpCancel`       | `<leader>hx` | Stop the send that's still running                |
+| `:HttpExport`       | `<leader>hm` | Copy the last result as Markdown (e.g. for Jira)  |
 | `:HttpEnv`          | `<leader>he` | Pick the environment                              |
 | `:HttpEnv dev`      |              | Select an environment directly (Tab completes)    |
 | `:HttpEnvVars`      | `<leader>hv` | Show the resolved variables                       |

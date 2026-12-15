@@ -82,7 +82,7 @@ Request flow, end to end:
 
 1. `plugin/httpfly.lua` registers `:HttpEnv` (argument-completed by
    `env.complete()`), `:HttpEnvVars`, `:HttpSend`, `:HttpSendAll`,
-   `:HttpCancel`, `:HttpSessionClear` on load (guarded by
+   `:HttpCancel`, `:HttpExport`, `:HttpSessionClear` on load (guarded by
    `vim.g.loaded_httpfly`).
 2. `lua/httpfly/env.lua` resolves which environment (a top-level key of
    `http-client.env.json` or of the private overlay) applies to the
@@ -214,16 +214,23 @@ Request flow, end to end:
    shape — nil, the default, keeps everything). History is only written
    when the JSON parsed; the raw fallback and a cancelled send aren't
    saved.
-6. `lua/httpfly/preview.lua` implements the `K` keymap (buffer-local,
+6. `:HttpExport` (`runner.export()`): `run()`/`run_many()` keep the decoded
+   array of the last send that rendered (`last_result`; `format.render()`
+   returns it as a 4th value). Export renders it with
+   `format/markdown.lua` (headers as `Name: value` code blocks rather
+   than a Markdown table, so any value survives; code fences longer than
+   any backtick run in the body), copies it to `+` (or `"`), and shows it
+   in a reused `httpfly://export.md` scratch buffer in a tab.
+7. `lua/httpfly/preview.lua` implements the `K` keymap (buffer-local,
    `preview_keymap`, bound once when the result buffer is created): a
    floating window with the untruncated value under the cursor, closing on
    cursor move / buffer leave / insert mode.
 
 Filetype/keymap wiring: `ftdetect/http.lua` registers `*.http` as filetype
 `http`; `ftplugin/http.lua` sets the winbar (unconditionally) and the
-buffer-local keymaps (`<leader>hs`, `<leader>ha`, `<leader>hx`, `<leader>he`,
-`<leader>hv`, `<leader>hc`) for send-current, send-all, cancel, env-picker,
-env-vars, and session-clear, gated by `config.options.keymaps`. There is no dedicated
+buffer-local keymaps (`<leader>hs`, `<leader>ha`, `<leader>hx`, `<leader>hm`,
+`<leader>he`, `<leader>hv`, `<leader>hc`) for send-current, send-all, cancel,
+export, env-picker, env-vars, and session-clear, gated by `config.options.keymaps`. There is no dedicated
 download keymap/command — `# @download` is picked up automatically by
 `:HttpSend`/`:HttpSendAll`.
 

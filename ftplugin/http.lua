@@ -6,6 +6,7 @@ if config.options.keymaps then
   vim.keymap.set("n", "<leader>hs", "<cmd>HttpSend<cr>", { buffer = true, desc = "Send request under cursor" })
   vim.keymap.set("n", "<leader>ha", "<cmd>HttpSendAll<cr>", { buffer = true, desc = "Send all requests in file" })
   vim.keymap.set("n", "<leader>hx", "<cmd>HttpCancel<cr>", { buffer = true, desc = "Cancel the running send" })
+  vim.keymap.set("n", "<leader>hm", "<cmd>HttpExport<cr>", { buffer = true, desc = "Export last result as Markdown" })
   vim.keymap.set("n", "<leader>he", "<cmd>HttpEnv<cr>", { buffer = true, desc = "Pick httpfly environment" })
   vim.keymap.set(
     "n",

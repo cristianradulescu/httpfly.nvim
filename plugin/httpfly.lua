@@ -34,6 +34,10 @@ vim.api.nvim_create_user_command("HttpCancel", function()
   runner.cancel()
 end, { desc = "Stop the httpfly send that's still running" })
 
+vim.api.nvim_create_user_command("HttpExport", function()
+  runner.export()
+end, { desc = "Copy the last result as Markdown and open it in a buffer" })
+
 vim.api.nvim_create_user_command("HttpEnvVars", function()
   env.show_vars(0)
 end, { desc = "Show variables of the currently selected httpfly environment" })

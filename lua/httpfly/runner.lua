@@ -19,6 +19,9 @@ local hl_ns = vim.api.nvim_create_namespace("httpfly_result")
 -- vim.system() handle (run_many() replaces it per invocation).
 local active
 
+-- the decoded -json array of the last send that rendered, for :HttpExport
+local last_result
+
 -- opens (or reuses) the result split; focus stays in the window the send
 -- was started from, whether or not the split had to be created
 local function open_result_buf()
@@ -217,9 +220,12 @@ local function run(cmd, cwd)
   active = job
   spawn(job, cmd, cwd, function(res)
     finish(job)
-    local lines, truncations, highlights
+    local lines, truncations, highlights, decoded
     if res.stdout then
-      lines, truncations, highlights = format.render(res.stdout, cmd_str)
+      lines, truncations, highlights, decoded = format.render(res.stdout, cmd_str)
+    end
+    if lines then
+      last_result = decoded
     end
     append_stderr(lines, highlights, res.stderr)
     present(
@@ -271,6 +277,7 @@ local function run_many(cmds, cwd)
       local lines, truncations, highlights
       if #combined > 0 then
         lines, truncations, highlights = format.render_decoded(combined, combined_cmd_str)
+        last_result = combined
       end
       append_stderr(lines, highlights, table.concat(stderr_chunks, ""))
       local fallback = { "Command:", "" }
@@ -561,6 +568,51 @@ function M.cancel()
     pcall(job.proc.kill, job.proc, "sigterm")
   end
   present_cancelled(job)
+end
+
+-- renders the last result as Markdown (for pasting into e.g. a ticket
+-- comment), copies it to the clipboard register ("+", or the unnamed
+-- register without a clipboard provider) and opens it in a scratch buffer
+-- so it can be reviewed -- it carries the request headers, tokens included
+-- -- or edited and yanked again
+function M.export()
+  if not last_result then
+    vim.notify("httpfly: no result to export yet; send a request first", vim.log.levels.WARN)
+    return
+  end
+  local lines = format.render_markdown(last_result)
+  local text = table.concat(lines, "\n") .. "\n"
+
+  local reg = vim.fn.has("clipboard") == 1 and "+" or '"'
+  local ok = pcall(vim.fn.setreg, reg, text, "l")
+  if not ok and reg ~= '"' then
+    reg = '"'
+    vim.fn.setreg(reg, text, "l")
+  end
+
+  local name = "httpfly://export.md"
+  local buf = vim.fn.bufnr(name)
+  if buf == -1 then
+    buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_name(buf, name)
+    vim.bo[buf].buftype = "nofile"
+    vim.bo[buf].swapfile = false
+    vim.bo[buf].bufhidden = "hide"
+  end
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].filetype = "markdown"
+
+  local win = vim.fn.bufwinid(buf)
+  if win == -1 then
+    vim.cmd("tab sbuffer " .. buf)
+  else
+    vim.api.nvim_set_current_win(win)
+  end
+
+  vim.notify(
+    string.format("httpfly: exported %d request(s) as Markdown to register %s", #last_result, reg),
+    vim.log.levels.INFO
+  )
 end
 
 function M.session_clear()

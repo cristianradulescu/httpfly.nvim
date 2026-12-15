@@ -13,12 +13,20 @@ function M.render_decoded(decoded, cmd_str)
   return unicode.render(decoded, cmd_str)
 end
 
+-- also returns the decoded array (4th value), which runner.lua keeps for
+-- :HttpExport
 function M.render(raw_stdout, cmd_str)
   local ok, decoded = pcall(vim.json.decode, shared.extract_json(raw_stdout))
-  if not ok then
+  if not ok or type(decoded) ~= "table" then
     return nil
   end
-  return M.render_decoded(decoded, cmd_str)
+  local lines, truncations, highlights = M.render_decoded(decoded, cmd_str)
+  return lines, truncations, highlights, decoded
+end
+
+-- renders a decoded array as Markdown lines (see format/markdown.lua)
+function M.render_markdown(decoded)
+  return require("httpfly.format.markdown").render(decoded)
 end
 
 return M
