@@ -1,7 +1,6 @@
 -- paints rendered results into a buffer: shared by the live result pane
 -- (runner.lua) and opened history files (history.lua), so both look and
 -- behave the same
-local config = require("httpfly.config")
 local preview = require("httpfly.preview")
 
 local M = {}
@@ -125,8 +124,9 @@ function M.results(buf)
   return shown[buf]
 end
 
--- moves to the next (dir 1) or previous (dir -1) request title
-local function step_request(buf, dir)
+-- moves to the next (dir 1) or previous (dir -1) request title; bound by
+-- keys.bind_result() (request_next_keymap/request_prev_keymap)
+function M.step_request(buf, dir)
   local anchors = metas[buf] and metas[buf].anchors or {}
   local cur = vim.api.nvim_win_get_cursor(0)[1]
   local target
@@ -143,8 +143,9 @@ local function step_request(buf, dir)
 end
 
 -- <CR>: on a summary row, jump to its request; on a section heading,
--- toggle its fold; anywhere else, what <CR> normally does
-local function jump(buf)
+-- toggle its fold; anywhere else, what <CR> normally does. Bound by
+-- keys.bind_result() (jump_keymap)
+function M.jump(buf)
   local meta = metas[buf] or {}
   local line = vim.api.nvim_win_get_cursor(0)[1]
   local target = meta.jumps and meta.jumps[line]
@@ -156,40 +157,6 @@ local function jump(buf)
     vim.cmd("normal! za")
   else
     vim.cmd("normal! " .. vim.v.count1 .. "+")
-  end
-end
-
--- binds a result buffer's keymaps: `K` (preview_keymap), the full value
--- under the cursor, and the jump_keymap/request_next_keymap/
--- request_prev_keymap navigation (each false = off)
-function M.bind_keymaps(buf)
-  local o = config.options
-  vim.keymap.set("n", o.preview_keymap, function()
-    preview.show(buf)
-  end, { buffer = buf, desc = "httpfly: show full value under cursor" })
-  local maps = {
-    { o.jump_keymap, jump, "httpfly: jump to request / toggle section" },
-    {
-      o.request_next_keymap,
-      function()
-        step_request(buf, 1)
-      end,
-      "httpfly: next request",
-    },
-    {
-      o.request_prev_keymap,
-      function()
-        step_request(buf, -1)
-      end,
-      "httpfly: previous request",
-    },
-  }
-  for _, m in ipairs(maps) do
-    if m[1] and m[1] ~= "" then
-      vim.keymap.set("n", m[1], function()
-        m[2](buf)
-      end, { buffer = buf, desc = m[3] })
-    end
   end
 end
 

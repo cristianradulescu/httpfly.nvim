@@ -15,13 +15,14 @@ M.layouts = {
 -- view.paint() needs beyond the lines: { anchors, jumps?, folds? }.
 -- Used directly by runner.lua when it has to stitch together several
 -- separate `httpfly run` invocations (one per request, for "@download")
--- into one combined view
-function M.render_decoded(decoded, cmd_str)
+-- into one combined view. `time` (epoch seconds, optional) is when the
+-- send ran, shown on the first line.
+function M.render_decoded(decoded, cmd_str, time)
   if type(decoded) ~= "table" then
     return nil
   end
   local module = M.layouts[config.options.layout] or M.layouts.outline
-  return require(module).render(decoded, cmd_str)
+  return require(module).render(decoded, cmd_str, time)
 end
 
 -- decodes httpfly's -json stdout into the results array, or nil if it
@@ -63,12 +64,12 @@ function M.append_stderr(lines, highlights, stderr)
   table.insert(lines, "")
 end
 
--- renders a result record -- { command, results, stderr }, what a send
--- produced and what history.lua stores -- into the result-pane view:
+-- renders a result record -- { command, results, stderr, time? }, what a
+-- send produced and what history.lua stores -- into the result-pane view:
 -- (lines, truncations, highlights, meta), or nil if `results` isn't an
 -- array
 function M.render_record(record)
-  local lines, truncations, highlights, meta = M.render_decoded(record.results, record.command)
+  local lines, truncations, highlights, meta = M.render_decoded(record.results, record.command, record.time)
   M.append_stderr(lines, highlights, record.stderr)
   return lines, truncations, highlights, meta
 end

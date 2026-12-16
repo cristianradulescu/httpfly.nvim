@@ -47,14 +47,7 @@ local function open_result_buf()
     vim.wo[win].number = false
     vim.wo[win].relativenumber = false
     vim.wo[win].spell = false
-    view.bind_keymaps(buf)
-    history.bind_keymaps(buf)
-    vim.keymap.set(
-      "n",
-      "q",
-      "<cmd>close<cr>",
-      { buffer = buf, nowait = true, silent = true, desc = "httpfly: close result window" }
-    )
+    require("httpfly.keys").bind_result(buf, { pane = true })
   elseif not win then
     vim.cmd("vsplit")
     win = vim.api.nvim_get_current_win()
@@ -87,7 +80,7 @@ local function shell_quote(cmd)
   return table.concat(parts, " ")
 end
 
--- renders a result record ({ command, results, stderr }, see
+-- renders a result record ({ command, results, stderr, time }, see
 -- format.render_record()) into the result buffer and saves it to history,
 -- or, with no record (stdout wasn't JSON, e.g. httpfly crashed before
 -- emitting any), shows the raw-output fallback instead; shared by run()
@@ -100,6 +93,7 @@ local function present(buf, cwd, record, raw_fallback)
 
   local lines, truncations, highlights, meta
   if record then
+    record.time = os.time()
     lines, truncations, highlights, meta = format.render_record(record)
   end
   if not lines then

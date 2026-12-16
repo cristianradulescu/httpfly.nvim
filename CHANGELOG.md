@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The result's first line ends with when the send ran, in ATOM format
+  (`2026-12-16T18:51:27+02:00`), in both layouts and in history (older
+  history files get it from their file name).
+- `g?` shows a floating legend of the keys: in a `.http` buffer its
+  `<leader>h*` keymaps (with their commands), in the result pane or an
+  opened history file the result's keys. The winbar of both points at
+  it. Set `help_keymap` to another key, or `false` to turn it off.
 - An `outline` result pane layout, now the default. It opens with a line
   naming the environment and counting the outcomes, then a summary
   table, one row per request with status, method, path, time, size and

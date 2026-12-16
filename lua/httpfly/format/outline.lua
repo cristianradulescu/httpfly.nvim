@@ -179,7 +179,7 @@ local function url_path(url)
   return path ~= "" and path or "/"
 end
 
-local function summary(b, decoded, env_name)
+local function summary(b, decoded, env_name, time)
   local counts = { ok = 0, failed = 0, other = 0, script = 0 }
   local total_ms = 0
   for _, req in ipairs(decoded) do
@@ -219,6 +219,10 @@ local function summary(b, decoded, env_name)
   count(counts.other, "⚠ %d other", "DiagnosticWarn")
   count(counts.script, "⚠ %d script error(s)", "DiagnosticWarn")
   head[#head + 1] = { string.format("  · %dms", total_ms), "Comment" }
+  local stamp = shared.format_time(time)
+  if stamp then
+    head[#head + 1] = { " · " .. stamp, "Comment" }
+  end
   b:segs(head)
   b:line("")
 
@@ -336,9 +340,9 @@ local function request_block(b, req)
   return anchor
 end
 
-function M.render(decoded, cmd_str)
+function M.render(decoded, cmd_str, time)
   local b = builder()
-  local row_lines = summary(b, decoded, shared.command_env(cmd_str))
+  local row_lines = summary(b, decoded, shared.command_env(cmd_str), time)
   b:line("")
 
   local anchors, jumps = {}, {}

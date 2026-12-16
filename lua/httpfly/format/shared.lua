@@ -348,4 +348,14 @@ function M.body_text(body, headers)
   return vim.split(text, "\n"), json_tokens
 end
 
+-- a send's time (epoch seconds) as the result's first line shows it: ATOM
+-- (RFC 3339) in local time, "2026-12-16T18:51:27+02:00"; nil without one
+function M.format_time(time)
+  if type(time) ~= "number" then
+    return nil
+  end
+  local offset = os.date("%z", time):gsub("^([+-]%d%d)(%d%d)$", "%1:%2")
+  return os.date("%Y-%m-%dT%H:%M:%S", time) .. offset
+end
+
 return M

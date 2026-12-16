@@ -117,7 +117,7 @@ local function body_block(out, highlights, body, headers)
   hl_line(highlights, out, "Comment")
 end
 
-function M.render(decoded, cmd_str)
+function M.render(decoded, cmd_str, time)
   local out = {}
   local truncations = {}
   local highlights = {}
@@ -146,6 +146,8 @@ function M.render(decoded, cmd_str)
   local prefix = "httpfly results"
   local env_name = shared.command_env(cmd_str)
   local env_part = env_name and env_name ~= "" and " · " .. shared.one_line(env_name) or ""
+  local stamp = shared.format_time(time)
+  local time_part = stamp and " · " .. stamp or ""
   table.insert(
     out,
     prefix
@@ -157,6 +159,7 @@ function M.render(decoded, cmd_str)
         failed,
         script_errors
       )
+      .. time_part
   )
   -- the environment name stands out like it does in the outline layout;
   -- the rest of the line takes the overall outcome's color
@@ -164,7 +167,11 @@ function M.render(decoded, cmd_str)
   if env_part ~= "" then
     hl(highlights, out, #prefix + #" · ", #prefix + #env_part, "Keyword")
   end
-  hl(highlights, out, #prefix + #env_part, -1, summary_group)
+  local time_col = #out[#out] - #time_part
+  hl(highlights, out, #prefix + #env_part, time_col, summary_group)
+  if time_part ~= "" then
+    hl(highlights, out, time_col, -1, "Comment")
+  end
   table.insert(out, "")
 
   for _, req in ipairs(decoded) do

@@ -53,6 +53,7 @@ require("httpfly").setup({
   max_header_value_len = 100,                        -- truncate longer header values in tables
   layout = "outline",                                -- result pane layout: "outline" or "unicode" (see below)
   preview_keymap = "K",                              -- show a truncated value in full
+  help_keymap = "g?",                                -- show a legend of the keys (.http buffer and result)
   jump_keymap = "<CR>",                              -- in a result: jump to a summary row's request / toggle a section
   request_next_keymap = "]r",                        -- in a result: jump to the next request
   request_prev_keymap = "[r",                        -- in a result: jump to the previous request
@@ -80,6 +81,7 @@ In a `.http` file:
 | `:HttpEnv dev`      |              | Select an environment directly (Tab completes)    |
 | `:HttpEnvVars`      | `<leader>hv` | Show the resolved variables                       |
 | `:HttpSessionClear` | `<leader>hc` | Delete variables persisted by scripts             |
+|                     | `g?`         | Show a legend of these keys                       |
 
 A request looks like this (every request needs a name):
 
@@ -101,7 +103,7 @@ The result opens in a vertical split; the cursor stays in the `.http`
 file. Put the cursor on a truncated header value and press `K` to see all
 of it. `[h` and `]h` step back and forth through earlier results saved
 in history; `:HttpHistory` opens the pane on the newest one without
-sending anything. `]r` and `[r` jump between requests. The winbar shows the selected environment. One send runs at a
+sending anything. `]r` and `[r` jump between requests. `g?` in the result shows its keys. The winbar shows the selected environment. One send runs at a
 time: while one is still running, another is refused until it finishes
 or `:HttpCancel` stops it.
 

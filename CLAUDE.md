@@ -180,7 +180,9 @@ Request flow, end to end:
    ranges. Helpers both renderers use (status glyph/group, reason
    phrases, `body_text()` pretty-printing, `format_command()`) live in
    `format/shared.lua`.
-   What a send produced is a **record** `{command, results, stderr}`;
+   What a send produced is a **record** `{command, results, stderr, time}`
+   (`time`: epoch seconds, stamped by `present()`; renderers get it as a
+   third argument and show it on their first line);
    `format.render_record()` renders one (results, then stderr as its own
    section), and it's also what history stores. `lua/httpfly/view.lua`'s
    `paint()` puts rendered lines + highlights + truncation map into a
@@ -228,7 +230,8 @@ Request flow, end to end:
 5. `runner.lua` paints the rendered record into a reused scratch buffer
    (`httpfly://result`, vertical split; `open_result_buf()` puts focus
    back in the window the send came from) and saves the record as JSON
-   (`{"httpfly_history": 1, command, results, stderr}`) to
+   (`{"httpfly_history": 1, command, results, stderr, time}`; a file
+   saved before `time` existed gets it from its name on open) to
    `<cwd>/.httpfly/history/<YYYYMMDD-HHMMSS-microseconds>.httpfly` via
    `lua/httpfly/history.lua` (file created `0600`, a directory it creates
    `0700`, since results can hold tokens; with the `history_limit` option
@@ -241,7 +244,7 @@ Request flow, end to end:
    calls `history.open()`, which re-renders the record into a `nofile`
    buffer (so `:w` can't overwrite the JSON) and binds `K`; a file that
    isn't a record is shown as plain text.
-   **History navigation** (`[h`/`]h`, `history.bind_keymaps()`, options
+   **History navigation** (`[h`/`]h`, bound by `keys.bind_result()`, options
    `history_prev_keymap`/`history_next_keymap`): `history.step()` lists
    the `.httpfly` files of the buffer's history directory and moves to
    the nearest older/newer name than the current one (so a pruned
@@ -268,17 +271,26 @@ Request flow, end to end:
    any backtick run in the body), copies it to `+` (or `"`), and shows it
    in a reused `httpfly://export.md` scratch buffer in a tab.
 7. `lua/httpfly/preview.lua` implements the `K` keymap (buffer-local,
-   `preview_keymap`, bound by `view.bind_keymaps()` — with `jump_keymap`,
+   `preview_keymap`, bound by `keys.bind_result()` — with `jump_keymap`,
    `request_next_keymap`, `request_prev_keymap` — once per result
    buffer or opened history file): a floating window with the
    untruncated value under the cursor, closing on cursor move / buffer
    leave / insert mode.
 
 Filetype/keymap wiring: `ftdetect/http.lua` registers `*.http` as filetype
-`http`; `ftplugin/http.lua` sets the winbar (unconditionally) and the
-buffer-local keymaps (`<leader>hs`, `<leader>ha`, `<leader>hx`, `<leader>hm`,
-`<leader>hh`, `<leader>he`, `<leader>hv`, `<leader>hc`) for send-current,
-send-all, cancel, export, history, env-picker, env-vars, and session-clear, gated by `config.options.keymaps`. There is no dedicated
+`http`; `ftplugin/http.lua` sets the winbar (unconditionally, with a right-aligned
+"g? keys" hint when the legend is bound) and calls `keys.bind_editor()`,
+which binds the buffer-local keymaps (`<leader>hs`, `<leader>ha`, `<leader>hx`,
+`<leader>hm`, `<leader>hh`, `<leader>he`, `<leader>hv`, `<leader>hc`) for
+send-current, send-all, cancel, export, history, env-picker, env-vars, and
+session-clear from `keys.EDITOR`, gated by `config.options.keymaps`.
+A result's keys (the pane via `open_result_buf()`, with `{pane = true}`
+for its `q`; an opened history file via `history.open()`) are all bound
+by `keys.bind_result()` from `keys.result_groups()`, built from the
+`*_keymap` options with actions in `view.lua`/`history.lua`/`preview.lua`.
+Each list also feeds the `g?` legend (`help_keymap`, `keys.show()`), so
+a new key goes in that one list; `bind_result()` also sets the result
+window's winbar to the "g? keys" hint (window-local, on `BufWinEnter`). There is no dedicated
 download keymap/command — `# @download` is picked up automatically by
 `:HttpSend`/`:HttpSendAll`.
 

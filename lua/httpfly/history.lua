@@ -67,6 +67,7 @@ function M.save(record, cwd)
     command = record.command,
     results = record.results,
     stderr = record.stderr or "",
+    time = record.time,
   })
   vim.uv.fs_write(fd, data .. "\n")
   vim.uv.fs_close(fd)
@@ -76,6 +77,16 @@ function M.save(record, cwd)
     prune(dir, math.floor(limit))
   end
   return path
+end
+
+-- the save time (epoch seconds, local time) a history file name records,
+-- or nil for another name
+local function time_from_name(name)
+  local y, mo, d, h, mi, s = name:match("^(%d%d%d%d)(%d%d)(%d%d)%-(%d%d)(%d%d)(%d%d)")
+  if not y then
+    return nil
+  end
+  return os.time({ year = y, month = mo, day = d, hour = h, min = mi, sec = s })
 end
 
 -- paints the history file at `path` into buf, rendered as the result pane
@@ -94,6 +105,10 @@ local function paint_file(buf, path)
   if ok and type(record) == "table" and record[FORMAT_KEY] then
     if type(record.command) ~= "string" then
       record.command = nil
+    end
+    if type(record.time) ~= "number" then
+      -- saved before records had a time: the file name is the save time
+      record.time = time_from_name(vim.fs.basename(path))
     end
     lines, truncations, highlights, meta = format.render_record(record)
   end
@@ -136,8 +151,7 @@ end
 
 -- "20261216-161615-170788.httpfly" -> "2026-12-16 16:16:15"
 local function label(name)
-  local y, mo, d, h, mi, s = name:match("^(%d%d%d%d)(%d%d)(%d%d)%-(%d%d)(%d%d)(%d%d)")
-  return string.format("%s-%s-%s %s:%s:%s", y, mo, d, h, mi, s)
+  return require("httpfly.format.shared").format_time(time_from_name(name))
 end
 
 -- moves buf to the next newer (delta > 0) or older (delta < 0) history
@@ -204,22 +218,6 @@ function M.show_newest(buf, dir)
   M.step(buf, -1)
 end
 
--- binds the history keymaps (the history_prev_keymap/history_next_keymap
--- options; false turns one off) in a result buffer
-function M.bind_keymaps(buf)
-  local maps = {
-    { config.options.history_prev_keymap, -1, "httpfly: show the previous (older) result" },
-    { config.options.history_next_keymap, 1, "httpfly: show the next (newer) result" },
-  }
-  for _, m in ipairs(maps) do
-    if m[1] and m[1] ~= "" then
-      vim.keymap.set("n", m[1], function()
-        M.step(buf, m[2])
-      end, { buffer = buf, desc = m[3] })
-    end
-  end
-end
-
 -- the BufReadCmd handler for *.httpfly: reads the history record at
 -- `path` into buf rendered as the result pane shows it. A file that isn't
 -- a history record is shown as is. The buffer is "nofile", so :w can't
@@ -228,8 +226,7 @@ function M.open(buf, path)
   vim.bo[buf].buftype = "nofile"
   vim.bo[buf].swapfile = false
   paint_file(buf, path)
-  view.bind_keymaps(buf)
-  M.bind_keymaps(buf)
+  require("httpfly.keys").bind_result(buf)
 end
 
 return M

@@ -7,6 +7,7 @@ M.defaults = {
   max_header_value_len = 100,
   layout = "outline", -- result pane layout: "outline" (summary table, sections in folds) or "unicode" (every section expanded, box-drawn tables)
   preview_keymap = "K",
+  help_keymap = "g?", -- in a .http buffer (with `keymaps` on) and in a result: show a legend of the keys; false = off
   jump_keymap = "<CR>", -- in a result: on a summary row, jump to that request; on a fold heading, toggle it; false = off
   request_next_keymap = "]r", -- in a result: jump to the next request; false = off
   request_prev_keymap = "[r", -- in a result: jump to the previous request; false = off
