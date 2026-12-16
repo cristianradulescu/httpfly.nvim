@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `[h` and `]h` in the result pane step back and forth through earlier
+  results saved in `.httpfly/history/`, rendered in place; in an opened
+  history file they open the previous/next one. The message line shows
+  the position and time. Set `history_prev_keymap`/`history_next_keymap`
+  to other keys, or `false` to turn them off.
+
 - `:HttpExport` (`<leader>hm`) exports the last result as Markdown, e.g.
   to paste into a Jira comment: per request the method and URL, status,
   request headers and body, response headers and body (JSON

@@ -52,6 +52,8 @@ require("httpfly").setup({
   keymaps = true,                                    -- set the <leader>h* keymaps below
   max_header_value_len = 100,                        -- truncate longer header values in tables
   preview_keymap = "K",                              -- show a truncated value in full
+  history_prev_keymap = "[h",                        -- in a result: show the previous (older) saved result
+  history_next_keymap = "]h",                        -- in a result: show the next (newer) saved result
   timeout = nil,                                     -- per-request timeout, e.g. "2m"; nil = 30s
   verbose = false,                                   -- show a connection trace per request (DNS, proxy, TLS, redirects)
   history_limit = nil,                               -- keep only the newest N files in .httpfly/history/; nil = keep all
@@ -92,7 +94,8 @@ Content-Type: application/json
 
 The result opens in a vertical split; the cursor stays in the `.http`
 file. Put the cursor on a truncated header value and press `K` to see all
-of it. The winbar shows the selected environment. One send runs at a
+of it. `[h` and `]h` step back and forth through earlier results saved
+in history. The winbar shows the selected environment. One send runs at a
 time: while one is still running, another is refused until it finishes
 or `:HttpCancel` stops it.
 
@@ -117,7 +120,7 @@ next to the `.http` file if there's no environment file). It holds:
 - `state.json`: variables persisted by scripts, which may be secrets
 - `history/`: one `.httpfly` file per send, readable only by you
   (results can hold tokens). Opening one in Neovim shows it exactly like
-  the result pane, highlighting and `K` included; on disk it's JSON (the
+  the result pane, highlighting, `K` and `[h`/`]h` included; on disk it's JSON (the
   command, the backend's `-json` results and stderr). Set `history_limit`
   to keep only the newest ones.
 - `downloads/`: `# @download` files

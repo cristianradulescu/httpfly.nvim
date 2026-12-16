@@ -223,7 +223,17 @@ Request flow, end to end:
    `ftdetect/httpfly.lua` registers a `BufReadCmd` for `*.httpfly` that
    calls `history.open()`, which re-renders the record into a `nofile`
    buffer (so `:w` can't overwrite the JSON) and binds `K`; a file that
-   isn't a record is shown as plain text. It's in `ftdetect/`, not
+   isn't a record is shown as plain text.
+   **History navigation** (`[h`/`]h`, `history.bind_keymaps()`, options
+   `history_prev_keymap`/`history_next_keymap`): `history.step()` lists
+   the `.httpfly` files of the buffer's history directory and moves to
+   the nearest older/newer name than the current one (so a pruned
+   current file is fine). The result pane tracks what it shows in
+   `b:httpfly_history_dir`/`b:httpfly_history_path` (set by
+   `history.set_current()`; path nil for an unsaved result, so "older"
+   starts at the newest) and re-renders in place; an opened history file
+   `:edit`s its neighbour instead, so the window always shows a real
+   file. It's in `ftdetect/`, not
    `plugin/`, so it works with the plugin lazy-loaded on `ft = "http"`
    (lazy.nvim sources `ftdetect/` at startup; the `require` loads it).
 6. `:HttpExport` (`runner.export()`): `run()`/`run_many()` keep the decoded

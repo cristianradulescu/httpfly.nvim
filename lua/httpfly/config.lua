@@ -6,6 +6,8 @@ M.defaults = {
   keymaps = true,
   max_header_value_len = 100,
   preview_keymap = "K",
+  history_prev_keymap = "[h", -- in a result: show the previous (older) saved result; false = off
+  history_next_keymap = "]h", -- in a result: show the next (newer) saved result; false = off
   timeout = nil, -- per-request timeout passed as httpfly's "-timeout", e.g. "2m"; nil = httpfly's default (30s)
   verbose = false, -- pass httpfly's "-v": show a connection trace (DNS, connect, proxy, TLS, redirects) per request
   history_limit = nil, -- keep only the newest N files in .httpfly/history/ after each save; nil = keep all

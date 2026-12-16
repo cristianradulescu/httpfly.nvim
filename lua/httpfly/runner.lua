@@ -47,6 +47,7 @@ local function open_result_buf()
     vim.wo[win].relativenumber = false
     vim.wo[win].spell = false
     view.bind_preview(buf)
+    history.bind_keymaps(buf)
     vim.keymap.set(
       "n",
       "q",
@@ -102,12 +103,14 @@ local function present(buf, cwd, record, raw_fallback)
   end
   if not lines then
     view.paint(buf, raw_fallback, nil, nil, "text")
+    history.set_current(buf, history.dir(cwd), nil)
     return
   end
 
   last_result = record.results
-  history.save(record, cwd)
+  local path = history.save(record, cwd)
   view.paint(buf, lines, truncations, highlights)
+  history.set_current(buf, history.dir(cwd), path)
 end
 
 local function raw_fallback_lines(cmd_str, stdout, stderr, code)
@@ -146,6 +149,8 @@ local function present_cancelled(job)
   vim.list_extend(lines, { "", "Command" })
   vim.list_extend(lines, vim.split(job.cmd_str, "\n", { plain = true }))
   view.paint(buf, lines, nil, { { 1, 0, -1, "DiagnosticWarn" }, { 3, 0, -1, "Statement" } }, "text")
+  -- nothing was saved: "older" starts at the newest entry again
+  history.set_current(buf, vim.b[buf].httpfly_history_dir, nil)
 end
 
 -- the "Running ..." placeholder shown while a send is in flight
