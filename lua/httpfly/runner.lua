@@ -3,14 +3,13 @@ local config = require("httpfly.config")
 local env = require("httpfly.env")
 local format = require("httpfly.format")
 local shared = require("httpfly.format.shared")
-local preview = require("httpfly.preview")
 local history = require("httpfly.history")
 local session = require("httpfly.session")
+local view = require("httpfly.view")
 
 local M = {}
 
 local result_buf_name = "httpfly://result"
-local hl_ns = vim.api.nvim_create_namespace("httpfly_result")
 
 -- the send in flight, if any: { buf, cmd_str, proc, cancelled, done, total }.
 -- Only one runs at a time -- a second :HttpSend/:HttpSendAll is refused
@@ -47,9 +46,7 @@ local function open_result_buf()
     vim.wo[win].number = false
     vim.wo[win].relativenumber = false
     vim.wo[win].spell = false
-    vim.keymap.set("n", config.options.preview_keymap, function()
-      preview.show(buf)
-    end, { buffer = buf, desc = "httpfly: show full value under cursor" })
+    view.bind_preview(buf)
     vim.keymap.set(
       "n",
       "q",
@@ -88,53 +85,29 @@ local function shell_quote(cmd)
   return table.concat(parts, " ")
 end
 
--- writes rendered `lines` (or a raw-output fallback) into the result
--- buffer and saves history; shared by run() (one invocation) and
--- run_many() (several invocations stitched into one combined view, for
--- "@download" -- see below)
-local function present(buf, cwd, cmd_str, lines, truncations, highlights, raw_fallback)
+-- renders a result record ({ command, results, stderr }, see
+-- format.render_record()) into the result buffer and saves it to history,
+-- or, with no record (stdout wasn't JSON, e.g. httpfly crashed before
+-- emitting any), shows the raw-output fallback instead; shared by run()
+-- (one invocation) and run_many() (several invocations stitched into one
+-- combined view, for "@download" -- see below)
+local function present(buf, cwd, record, raw_fallback)
   if not vim.api.nvim_buf_is_valid(buf) then
     return
   end
 
-  local filetype = "text"
-
-  if lines then
-    history.save(lines, cwd)
-  else
-    -- fall back to raw output (e.g. httpfly crashed before emitting JSON)
-    filetype = "httpresult"
-    lines = raw_fallback
+  local lines, truncations, highlights
+  if record then
+    lines, truncations, highlights = format.render_record(record)
   end
-
-  preview.set(buf, truncations or {})
-
-  set_lines(buf, lines)
-  vim.bo[buf].filetype = filetype
-
-  vim.api.nvim_buf_clear_namespace(buf, hl_ns, 0, -1)
-  for _, h in ipairs(highlights or {}) do
-    vim.api.nvim_buf_add_highlight(buf, hl_ns, h[4], h[1] - 1, h[2], h[3])
-  end
-end
-
--- appends httpfly's stderr to already-rendered `lines`, if there is any.
--- A script's print(...) writes to stderr (never stdout, which stays pure
--- JSON), so this is where a script's debugging
--- output shows up -- it must be shown even on a successful (exit 0) run,
--- unlike the raw fallback below, which only shows stderr on failure
-local function append_stderr(lines, highlights, stderr)
-  if not lines or not stderr or stderr == "" then
+  if not lines then
+    view.paint(buf, raw_fallback, nil, nil, "text")
     return
   end
-  local chunk = vim.split(stderr:gsub("\n+$", ""), "\n")
-  table.insert(lines, "stderr")
-  if highlights then
-    -- same look as the renderer's own section titles ("Command", "Body", ...)
-    table.insert(highlights, { #lines, 0, -1, "Statement" })
-  end
-  vim.list_extend(lines, chunk)
-  table.insert(lines, "")
+
+  last_result = record.results
+  history.save(record, cwd)
+  view.paint(buf, lines, truncations, highlights)
 end
 
 local function raw_fallback_lines(cmd_str, stdout, stderr, code)
@@ -172,12 +145,7 @@ local function present_cancelled(job)
   end
   vim.list_extend(lines, { "", "Command" })
   vim.list_extend(lines, vim.split(job.cmd_str, "\n", { plain = true }))
-  preview.set(buf, {})
-  set_lines(buf, lines)
-  vim.bo[buf].filetype = "text"
-  vim.api.nvim_buf_clear_namespace(buf, hl_ns, 0, -1)
-  vim.api.nvim_buf_add_highlight(buf, hl_ns, "DiagnosticWarn", 0, 0, -1)
-  vim.api.nvim_buf_add_highlight(buf, hl_ns, "Statement", 2, 0, -1)
+  view.paint(buf, lines, nil, { { 1, 0, -1, "DiagnosticWarn" }, { 3, 0, -1, "Statement" } }, "text")
 end
 
 -- the "Running ..." placeholder shown while a send is in flight
@@ -220,23 +188,9 @@ local function run(cmd, cwd)
   active = job
   spawn(job, cmd, cwd, function(res)
     finish(job)
-    local lines, truncations, highlights, decoded
-    if res.stdout then
-      lines, truncations, highlights, decoded = format.render(res.stdout, cmd_str)
-    end
-    if lines then
-      last_result = decoded
-    end
-    append_stderr(lines, highlights, res.stderr)
-    present(
-      buf,
-      cwd,
-      cmd_str,
-      lines,
-      truncations,
-      highlights,
-      raw_fallback_lines(cmd_str, res.stdout, res.stderr, res.code)
-    )
+    local decoded = res.stdout and format.decode(res.stdout)
+    local record = decoded and { command = cmd_str, results = decoded, stderr = res.stderr }
+    present(buf, cwd, record, raw_fallback_lines(cmd_str, res.stdout, res.stderr, res.code))
   end)
 end
 
@@ -274,12 +228,10 @@ local function run_many(cmds, cwd)
   step = function(i)
     if i > #cmds then
       finish(job)
-      local lines, truncations, highlights
+      local record
       if #combined > 0 then
-        lines, truncations, highlights = format.render_decoded(combined, combined_cmd_str)
-        last_result = combined
+        record = { command = combined_cmd_str, results = combined, stderr = table.concat(stderr_chunks, "") }
       end
-      append_stderr(lines, highlights, table.concat(stderr_chunks, ""))
       local fallback = { "Command:", "" }
       vim.list_extend(fallback, vim.split(combined_cmd_str, "\n"))
       table.insert(fallback, "")
@@ -291,7 +243,7 @@ local function run_many(cmds, cwd)
           vim.list_extend(fallback, vim.split(last_stderr, "\n"))
         end
       end
-      present(buf, cwd, combined_cmd_str, lines, truncations, highlights, fallback)
+      present(buf, cwd, record, fallback)
       return
     end
 
@@ -303,8 +255,8 @@ local function run_many(cmds, cwd)
       if res.stderr and res.stderr ~= "" then
         table.insert(stderr_chunks, res.stderr)
       end
-      local ok, decoded = pcall(vim.json.decode, shared.extract_json(stdout))
-      if ok and type(decoded) == "table" then
+      local decoded = format.decode(stdout)
+      if decoded then
         for _, item in ipairs(decoded) do
           table.insert(combined, item)
         end

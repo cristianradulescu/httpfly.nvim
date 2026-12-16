@@ -32,6 +32,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [.http File Format](docs/http-file-format.md#basic-authentication) and
   `docs/examples/11_basic_auth.http`.
 
+### Changed
+
+- History files are now `.httpfly` files holding the result as JSON (the
+  command, the backend's `-json` results and stderr) instead of `.txt`
+  copies of the rendered text, and opening one in Neovim renders it like
+  the result pane, with its highlighting and `K` preview. The result pane
+  and opened history files have filetype `httpfly` (was `text`). Older
+  `.txt` history files still open as plain text, and `history_limit`
+  prunes them along with the new ones.
+
 ## [0.4.0] - 2026-11-13
 
 ### Added

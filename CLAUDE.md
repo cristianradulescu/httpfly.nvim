@@ -170,8 +170,13 @@ Request flow, end to end:
 4. `lua/httpfly/format.lua` decodes the JSON (`format/shared.lua`'s
    `extract_json`, tolerant of stray text before the `[`), checks it's a
    table, and hands it to the renderer, `format/unicode.lua`
-   (`render(decoded, cmd_str)` → `(lines, truncations, highlights)`). The
-   result buffer is `filetype = "text"`; history files are `.txt`.
+   (`render(decoded, cmd_str)` → `(lines, truncations, highlights)`).
+   What a send produced is a **record** `{command, results, stderr}`;
+   `format.render_record()` renders one (results, then stderr as its own
+   section), and it's also what history stores. `lua/httpfly/view.lua`'s
+   `paint()` puts rendered lines + highlights + truncation map into a
+   buffer, with filetype `httpfly` (`"text"` for the raw fallback and
+   the cancelled/running messages).
    - **Per-request JSON shape** (see `docs/backend.md#-json`): each array
      element is `{name, request:{method,url,proto,headers,body},
      response:{status_code,headers,body,download_path?,tls?}, final_url?,
@@ -203,17 +208,24 @@ Request flow, end to end:
      that must stay on one line (header cells, titles) through
      `shared.one_line()` (`↵` for a line break; `truncate()` keeps the
      full value for `K`).
-5. `runner.lua` writes the rendered lines into a reused scratch buffer
+5. `runner.lua` paints the rendered record into a reused scratch buffer
    (`httpfly://result`, vertical split; `open_result_buf()` puts focus
-   back in the window the send came from), registers the truncation map
-   with `lua/httpfly/preview.lua`, and saves the same output to
-   `<cwd>/.httpfly/history/<YYYYMMDD-HHMMSS-microseconds>.txt` via
+   back in the window the send came from) and saves the record as JSON
+   (`{"httpfly_history": 1, command, results, stderr}`) to
+   `<cwd>/.httpfly/history/<YYYYMMDD-HHMMSS-microseconds>.httpfly` via
    `lua/httpfly/history.lua` (file created `0600`, a directory it creates
    `0700`, since results can hold tokens; with the `history_limit` option
    set it then deletes all but the newest that many files of that name
-   shape — nil, the default, keeps everything). History is only written
-   when the JSON parsed; the raw fallback and a cancelled send aren't
-   saved.
+   shape, `.httpfly` or the older `.txt` — nil, the default, keeps
+   everything). History is only written when the JSON parsed; the raw
+   fallback and a cancelled send aren't saved. Storing data rather than
+   rendered text is what lets an opened history file look like the pane:
+   `ftdetect/httpfly.lua` registers a `BufReadCmd` for `*.httpfly` that
+   calls `history.open()`, which re-renders the record into a `nofile`
+   buffer (so `:w` can't overwrite the JSON) and binds `K`; a file that
+   isn't a record is shown as plain text. It's in `ftdetect/`, not
+   `plugin/`, so it works with the plugin lazy-loaded on `ft = "http"`
+   (lazy.nvim sources `ftdetect/` at startup; the `require` loads it).
 6. `:HttpExport` (`runner.export()`): `run()`/`run_many()` keep the decoded
    array of the last send that rendered (`last_result`; `format.render()`
    returns it as a 4th value). Export renders it with
@@ -222,9 +234,10 @@ Request flow, end to end:
    any backtick run in the body), copies it to `+` (or `"`), and shows it
    in a reused `httpfly://export.md` scratch buffer in a tab.
 7. `lua/httpfly/preview.lua` implements the `K` keymap (buffer-local,
-   `preview_keymap`, bound once when the result buffer is created): a
-   floating window with the untruncated value under the cursor, closing on
-   cursor move / buffer leave / insert mode.
+   `preview_keymap`, bound by `view.bind_preview()` once per result
+   buffer or opened history file): a floating window with the
+   untruncated value under the cursor, closing on cursor move / buffer
+   leave / insert mode.
 
 Filetype/keymap wiring: `ftdetect/http.lua` registers `*.http` as filetype
 `http`; `ftplugin/http.lua` sets the winbar (unconditionally) and the

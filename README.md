@@ -115,9 +115,11 @@ A `.httpfly/` directory is created next to `http-client.env.json` (or
 next to the `.http` file if there's no environment file). It holds:
 
 - `state.json`: variables persisted by scripts, which may be secrets
-- `history/`: a copy of every rendered result, readable only by you
-  (results can hold tokens). Set `history_limit` to keep only the newest
-  ones.
+- `history/`: one `.httpfly` file per send, readable only by you
+  (results can hold tokens). Opening one in Neovim shows it exactly like
+  the result pane, highlighting and `K` included; on disk it's JSON (the
+  command, the backend's `-json` results and stderr). Set `history_limit`
+  to keep only the newest ones.
 - `downloads/`: `# @download` files
 
 Add it to your `.gitignore`:
