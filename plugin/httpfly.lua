@@ -37,7 +37,11 @@ end, { desc = "Stop the httpfly send that's still running" })
 
 vim.api.nvim_create_user_command("HttpExport", function()
   runner.export()
-end, { desc = "Copy the last result as Markdown and open it in a buffer" })
+end, { desc = "Copy the shown result as Markdown and open it in a buffer" })
+
+vim.api.nvim_create_user_command("HttpHistory", function()
+  runner.show_history()
+end, { desc = "Show the newest saved result in the result pane, to browse history with [h/]h" })
 
 vim.api.nvim_create_user_command("HttpEnvVars", function()
   env.show_vars(0)

@@ -192,6 +192,18 @@ function M.step(buf, delta)
   vim.api.nvim_echo({ { string.format("httpfly history %d/%d: %s", target, #names, label(names[target])) } }, false, {})
 end
 
+-- whether dir holds any history entry M.step() can show
+function M.has_entries(dir)
+  return #list(dir) > 0
+end
+
+-- shows the newest entry of history directory `dir` in result-pane
+-- buffer buf
+function M.show_newest(buf, dir)
+  M.set_current(buf, dir, nil)
+  M.step(buf, -1)
+end
+
 -- binds the history keymaps (the history_prev_keymap/history_next_keymap
 -- options; false turns one off) in a result buffer
 function M.bind_keymaps(buf)

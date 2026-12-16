@@ -82,8 +82,8 @@ Request flow, end to end:
 
 1. `plugin/httpfly.lua` registers `:HttpEnv` (argument-completed by
    `env.complete()`), `:HttpEnvVars`, `:HttpSend`, `:HttpSendAll`,
-   `:HttpCancel`, `:HttpExport`, `:HttpSessionClear` on load (guarded by
-   `vim.g.loaded_httpfly`).
+   `:HttpCancel`, `:HttpExport`, `:HttpHistory`, `:HttpSessionClear` on
+   load (guarded by `vim.g.loaded_httpfly`).
 2. `lua/httpfly/env.lua` resolves which environment (a top-level key of
    `http-client.env.json` or of the private overlay) applies to the
    current buffer. `env_file_for_buf()` does the upward search above and
@@ -233,7 +233,10 @@ Request flow, end to end:
    `history.set_current()`; path nil for an unsaved result, so "older"
    starts at the newest) and re-renders in place; an opened history file
    `:edit`s its neighbour instead, so the window always shows a real
-   file. It's in `ftdetect/`, not
+   file. `:HttpHistory` (`runner.show_history()`) opens the pane on the
+   newest entry of the current buffer's history directory (a `.http`
+   file's `env.resolve_cwd()`, or the dir the pane / history file shows)
+   without sending; refused while a send runs. It's in `ftdetect/`, not
    `plugin/`, so it works with the plugin lazy-loaded on `ft = "http"`
    (lazy.nvim sources `ftdetect/` at startup; the `require` loads it).
 6. `:HttpExport` (`runner.export()`) exports the result on screen:
@@ -256,8 +259,8 @@ Request flow, end to end:
 Filetype/keymap wiring: `ftdetect/http.lua` registers `*.http` as filetype
 `http`; `ftplugin/http.lua` sets the winbar (unconditionally) and the
 buffer-local keymaps (`<leader>hs`, `<leader>ha`, `<leader>hx`, `<leader>hm`,
-`<leader>he`, `<leader>hv`, `<leader>hc`) for send-current, send-all, cancel,
-export, env-picker, env-vars, and session-clear, gated by `config.options.keymaps`. There is no dedicated
+`<leader>hh`, `<leader>he`, `<leader>hv`, `<leader>hc`) for send-current,
+send-all, cancel, export, history, env-picker, env-vars, and session-clear, gated by `config.options.keymaps`. There is no dedicated
 download keymap/command — `# @download` is picked up automatically by
 `:HttpSend`/`:HttpSendAll`.
 

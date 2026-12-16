@@ -515,6 +515,27 @@ end
 -- message in the result pane. The pane and `active` are updated right
 -- away rather than once the process has exited, so a new send can start
 -- immediately.
+-- :HttpHistory: opens the result pane on the newest saved result, without
+-- sending anything, so [h/]h can browse from there. The history is the
+-- current buffer's: a .http file's (from its env directory, like a send),
+-- or the one the result pane / an opened history file already shows.
+function M.show_history()
+  if refuse_if_running() then
+    return
+  end
+  local dir = vim.b.httpfly_history_dir
+  local name = vim.api.nvim_buf_get_name(0)
+  if not dir and name:match("%.httpfly$") then
+    dir = vim.fs.dirname(vim.fn.fnamemodify(name, ":p"))
+  end
+  dir = dir or history.dir(env.resolve_cwd(0))
+  if not history.has_entries(dir) then
+    vim.notify("httpfly: no saved results in " .. vim.fn.fnamemodify(dir, ":~"), vim.log.levels.INFO)
+    return
+  end
+  history.show_newest(open_result_buf(), dir)
+end
+
 function M.cancel()
   local job = active
   if not job then

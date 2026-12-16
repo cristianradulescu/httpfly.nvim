@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   history file they open the previous/next one. The message line shows
   the position and time. Set `history_prev_keymap`/`history_next_keymap`
   to other keys, or `false` to turn them off.
+- `:HttpHistory` (`<leader>hh`) opens the result pane on the newest saved
+  result without sending a request, to browse history from there with
+  `[h`/`]h`.
 - `:HttpExport` (`<leader>hm`) exports the result on screen as Markdown
   (the current result pane or history file, else what the result pane
   shows -- an earlier one after `[h` -- else the last send's), e.g.

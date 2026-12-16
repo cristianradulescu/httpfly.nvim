@@ -71,6 +71,7 @@ In a `.http` file:
 | `:HttpSendAll`      | `<leader>ha` | Send every request in the file                    |
 | `:HttpCancel`       | `<leader>hx` | Stop the send that's still running                |
 | `:HttpExport`       | `<leader>hm` | Copy the shown result as Markdown (e.g. for Jira) |
+| `:HttpHistory`      | `<leader>hh` | Show the newest saved result, without sending     |
 | `:HttpEnv`          | `<leader>he` | Pick the environment                              |
 | `:HttpEnv dev`      |              | Select an environment directly (Tab completes)    |
 | `:HttpEnvVars`      | `<leader>hv` | Show the resolved variables                       |
@@ -95,7 +96,8 @@ Content-Type: application/json
 The result opens in a vertical split; the cursor stays in the `.http`
 file. Put the cursor on a truncated header value and press `K` to see all
 of it. `[h` and `]h` step back and forth through earlier results saved
-in history. The winbar shows the selected environment. One send runs at a
+in history; `:HttpHistory` opens the pane on the newest one without
+sending anything. The winbar shows the selected environment. One send runs at a
 time: while one is still running, another is refused until it finishes
 or `:HttpCancel` stops it.
 
