@@ -47,7 +47,7 @@ local function open_result_buf()
     vim.wo[win].number = false
     vim.wo[win].relativenumber = false
     vim.wo[win].spell = false
-    view.bind_preview(buf)
+    view.bind_keymaps(buf)
     history.bind_keymaps(buf)
     vim.keymap.set(
       "n",
@@ -98,9 +98,9 @@ local function present(buf, cwd, record, raw_fallback)
     return
   end
 
-  local lines, truncations, highlights
+  local lines, truncations, highlights, meta
   if record then
-    lines, truncations, highlights = format.render_record(record)
+    lines, truncations, highlights, meta = format.render_record(record)
   end
   if not lines then
     view.paint(buf, raw_fallback, nil, nil, "text")
@@ -110,7 +110,7 @@ local function present(buf, cwd, record, raw_fallback)
 
   last_result = record.results
   local path = history.save(record, cwd)
-  view.paint(buf, lines, truncations, highlights)
+  view.paint(buf, lines, truncations, highlights, nil, meta)
   view.set_results(buf, record.results)
   history.set_current(buf, history.dir(cwd), path)
 end

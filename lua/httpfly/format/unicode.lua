@@ -1,4 +1,3 @@
-local json = require("httpfly.json")
 local shared = require("httpfly.format.shared")
 
 local M = {}
@@ -6,44 +5,9 @@ local M = {}
 local RULE_HEAVY = "━"
 local RULE_LIGHT = "─"
 
-local JSON_TOKEN_GROUP = {
-  key = "@lsp.type.property",
-  string = "String",
-  number = "Number",
-  boolean = "Boolean",
-  ["null"] = "Constant",
-}
-
--- unicode's own symbols, deliberately not shared.status_badge's full-color
--- emoji: "✅"/"❌" are emoji glyphs whose color usually comes from the
--- terminal's emoji font, not from our DiagnosticOk/Error highlight, so
--- they can end up low-contrast or barely visible depending on
--- terminal/theme. These are plain Unicode dingbats instead, which render
--- as regular glyphs tinted by our own highlight.
-local STATUS_BADGE = { ok = "✔", warn = "⚠", error = "✘" }
-local OUTCOME_GROUP = { ok = "DiagnosticOk", warn = "DiagnosticWarn", error = "DiagnosticError" }
-
-local function status_badge(code)
-  return STATUS_BADGE[shared.status_category(code)]
-end
-
--- highlight group for a status code's outcome; used for both the badge
--- and the status text so they read as one colored unit
-local function outcome_group(code)
-  return OUTCOME_GROUP[shared.status_category(code)]
-end
-
--- reformats a single-line "a && b && c" shell command into a readable
--- multi-line script using "&&" line continuations, the way it'd typically
--- be hand-written -- the generated command line is otherwise long enough
--- to force horizontal scrolling in the result split
-local function format_command(cmd)
-  local parts = vim.split(cmd, " && ", { plain = true })
-  if #parts <= 1 then
-    return cmd
-  end
-  return table.concat(parts, " && \\\n")
-end
+local status_badge = shared.status_glyph
+local outcome_group = shared.outcome_group
+local format_command = shared.format_command
 
 local function pad(text, width)
   return text .. string.rep(" ", width - vim.fn.strdisplaywidth(text))
@@ -132,26 +96,7 @@ local function body_block(out, highlights, body, headers)
     return
   end
 
-  local lang = shared.body_lang(headers)
-  -- httpfly sends multipart bodies with CRLF line endings (and the -json
-  -- request.body reflects that); drop the \r so lines don't render as ^M
-  local text = body:gsub("\r\n", "\n")
-  local json_tokens
-  -- json.pretty is a bracket scanner that never fails, so it would reflow
-  -- a non-JSON body that merely claims to be JSON ("Not found: {nope}")
-  -- into garbage -- only actual JSON is pretty-printed, anything else is
-  -- shown as it is
-  if lang == "json" and pcall(vim.json.decode, body) then
-    json_tokens = {}
-    local ok, pretty = pcall(json.pretty, body, json_tokens)
-    if ok and pretty and pretty ~= "" then
-      text = pretty
-    else
-      json_tokens = nil
-    end
-  end
-
-  local lines = vim.split(text, "\n")
+  local lines, json_tokens = shared.body_text(body, headers)
   local width = 0
   for _, l in ipairs(lines) do
     width = math.max(width, vim.fn.strdisplaywidth(l))
@@ -163,7 +108,7 @@ local function body_block(out, highlights, body, headers)
   local body_line_offset = #out
   vim.list_extend(out, lines)
   for _, t in ipairs(json_tokens or {}) do
-    local group = JSON_TOKEN_GROUP[t.type]
+    local group = shared.JSON_TOKEN_GROUP[t.type]
     if group then
       highlights[#highlights + 1] = { body_line_offset + t.line + 1, t.col_start, t.col_end, group }
     end
@@ -176,6 +121,7 @@ function M.render(decoded, cmd_str)
   local out = {}
   local truncations = {}
   local highlights = {}
+  local anchors = {} -- each request's title line, for ]r/[r
 
   if cmd_str then
     table.insert(out, "Command")
@@ -193,21 +139,32 @@ function M.render(decoded, cmd_str)
       script_errors = script_errors + 1
     end
   end
-  table.insert(
-    out,
-    string.format(
-      "httpfly results — %d/%d sent, %d failed to send, %d script error(s)",
-      total - failed,
-      total,
-      failed,
-      script_errors
-    )
-  )
   local summary_group = "DiagnosticOk"
   if failed > 0 or script_errors > 0 then
     summary_group = failed > 0 and "DiagnosticError" or "DiagnosticWarn"
   end
-  hl_line(highlights, out, summary_group)
+  local prefix = "httpfly results"
+  local env_name = shared.command_env(cmd_str)
+  local env_part = env_name and env_name ~= "" and " · " .. shared.one_line(env_name) or ""
+  table.insert(
+    out,
+    prefix
+      .. env_part
+      .. string.format(
+        " — %d/%d sent, %d failed to send, %d script error(s)",
+        total - failed,
+        total,
+        failed,
+        script_errors
+      )
+  )
+  -- the environment name stands out like it does in the outline layout;
+  -- the rest of the line takes the overall outcome's color
+  hl(highlights, out, 0, #prefix, summary_group)
+  if env_part ~= "" then
+    hl(highlights, out, #prefix + #" · ", #prefix + #env_part, "Keyword")
+  end
+  hl(highlights, out, #prefix + #env_part, -1, summary_group)
   table.insert(out, "")
 
   for _, req in ipairs(decoded) do
@@ -220,6 +177,7 @@ function M.render(decoded, cmd_str)
     hl_line(highlights, out, "Comment")
     table.insert(out, " " .. title)
     hl_line(highlights, out, "Title")
+    anchors[#anchors + 1] = #out
     table.insert(out, heavy_rule)
     hl_line(highlights, out, "Comment")
     table.insert(out, "")
@@ -296,7 +254,7 @@ function M.render(decoded, cmd_str)
     end
   end
 
-  return out, truncations, highlights
+  return out, truncations, highlights, { anchors = anchors }
 end
 
 return M

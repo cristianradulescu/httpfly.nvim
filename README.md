@@ -51,7 +51,11 @@ require("httpfly").setup({
   private_env_file = "http-client.private.env.json", -- private overlay, next to env_file
   keymaps = true,                                    -- set the <leader>h* keymaps below
   max_header_value_len = 100,                        -- truncate longer header values in tables
+  layout = "outline",                                -- result pane layout: "outline" or "unicode" (see below)
   preview_keymap = "K",                              -- show a truncated value in full
+  jump_keymap = "<CR>",                              -- in a result: jump to a summary row's request / toggle a section
+  request_next_keymap = "]r",                        -- in a result: jump to the next request
+  request_prev_keymap = "[r",                        -- in a result: jump to the previous request
   history_prev_keymap = "[h",                        -- in a result: show the previous (older) saved result
   history_next_keymap = "]h",                        -- in a result: show the next (newer) saved result
   timeout = nil,                                     -- per-request timeout, e.g. "2m"; nil = 30s
@@ -97,9 +101,26 @@ The result opens in a vertical split; the cursor stays in the `.http`
 file. Put the cursor on a truncated header value and press `K` to see all
 of it. `[h` and `]h` step back and forth through earlier results saved
 in history; `:HttpHistory` opens the pane on the newest one without
-sending anything. The winbar shows the selected environment. One send runs at a
+sending anything. `]r` and `[r` jump between requests. The winbar shows the selected environment. One send runs at a
 time: while one is still running, another is refused until it finishes
 or `:HttpCancel` stops it.
+
+### Result pane layouts
+
+The `layout` option picks how the result pane looks:
+
+- `"outline"` (the default) starts with a line naming the environment
+  and counting the outcomes, then a summary table, one row per request (status,
+  method, path, time, size, name), and `<CR>` on a row jumps to that
+  request. Each request shows its status and body; headers, the trace
+  and the command are folded into one line each, listing what's inside.
+  Everything is still in the buffer: `<CR>` or `za` on a section heading
+  opens or closes it, `zR` opens them all.
+- `"unicode"` shows every section expanded: the command, then per
+  request its request and response headers in box-drawn tables and its
+  bodies.
+
+The layout also applies to saved results opened from history.
 
 ### Downloading files
 

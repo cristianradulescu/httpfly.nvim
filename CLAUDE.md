@@ -169,14 +169,31 @@ Request flow, end to end:
      reports on stderr with no JSON).
 4. `lua/httpfly/format.lua` decodes the JSON (`format/shared.lua`'s
    `extract_json`, tolerant of stray text before the `[`), checks it's a
-   table, and hands it to the renderer, `format/unicode.lua`
-   (`render(decoded, cmd_str)` → `(lines, truncations, highlights)`).
+   table, and hands it to the renderer the `layout` option picks
+   (`format.layouts`: `format/outline.lua`, the default, a summary table
+   plus folded sections, or `format/unicode.lua`, every section expanded
+   with box-drawn header tables; an unknown value falls back to outline and
+   `:checkhealth` warns). A renderer's `render(decoded, cmd_str)` returns
+   `(lines, truncations, highlights, meta)`: `meta` is `{anchors, jumps?,
+   folds?}` — each request's title line (for `]r`/`[r`), summary row →
+   title line (for `<CR>`), and `{start, stop, open, title, detail}` fold
+   ranges. Helpers both renderers use (status glyph/group, reason
+   phrases, `body_text()` pretty-printing, `format_command()`) live in
+   `format/shared.lua`.
    What a send produced is a **record** `{command, results, stderr}`;
    `format.render_record()` renders one (results, then stderr as its own
    section), and it's also what history stores. `lua/httpfly/view.lua`'s
    `paint()` puts rendered lines + highlights + truncation map into a
    buffer, with filetype `httpfly` (`"text"` for the raw fallback and
-   the cancelled/running messages).
+   the cancelled/running messages), and applies `meta`.
+   - **Folds** are manual and per window, so `view.lua` creates them in
+     every window showing the buffer on paint (`zE` first; a paint
+     without folds just clears them) and again on `BufWinEnter` when the
+     window has none yet (so switching back keeps what the user toggled).
+     It sets `foldmethod`/`foldtext`/`foldminlines` window-locally
+     (`scope = "local"`, so they don't follow the window to other
+     buffers). `view.foldtext()` returns `{text, hl}` chunks built from
+     the fold's `title`/`detail`, looked up by `v:foldstart`.
    - **Per-request JSON shape** (see `docs/backend.md#-json`): each array
      element is `{name, request:{method,url,proto,headers,body},
      response:{status_code,headers,body,download_path?,tls?}, final_url?,
@@ -251,7 +268,8 @@ Request flow, end to end:
    any backtick run in the body), copies it to `+` (or `"`), and shows it
    in a reused `httpfly://export.md` scratch buffer in a tab.
 7. `lua/httpfly/preview.lua` implements the `K` keymap (buffer-local,
-   `preview_keymap`, bound by `view.bind_preview()` once per result
+   `preview_keymap`, bound by `view.bind_keymaps()` — with `jump_keymap`,
+   `request_next_keymap`, `request_prev_keymap` — once per result
    buffer or opened history file): a floating window with the
    untruncated value under the cursor, closing on cursor move / buffer
    leave / insert mode.

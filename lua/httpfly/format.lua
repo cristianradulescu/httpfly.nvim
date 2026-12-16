@@ -1,16 +1,27 @@
-local unicode = require("httpfly.format.unicode")
+local config = require("httpfly.config")
 local shared = require("httpfly.format.shared")
 
 local M = {}
 
--- renders an already-decoded array of jsonResult objects -- used by
--- runner.lua when it has to stitch together several separate `httpfly run`
--- invocations (one per request, for "@download") into one combined view
+-- the renderer per `layout` option value
+M.layouts = {
+  unicode = "httpfly.format.unicode",
+  outline = "httpfly.format.outline",
+}
+
+-- renders an already-decoded array into (lines, truncations, highlights,
+-- meta) with the renderer the `layout` option picks (an unknown one falls
+-- back to "outline", the default, which :checkhealth reports). `meta` is what
+-- view.paint() needs beyond the lines: { anchors, jumps?, folds? }.
+-- Used directly by runner.lua when it has to stitch together several
+-- separate `httpfly run` invocations (one per request, for "@download")
+-- into one combined view
 function M.render_decoded(decoded, cmd_str)
   if type(decoded) ~= "table" then
     return nil
   end
-  return unicode.render(decoded, cmd_str)
+  local module = M.layouts[config.options.layout] or M.layouts.outline
+  return require(module).render(decoded, cmd_str)
 end
 
 -- decodes httpfly's -json stdout into the results array, or nil if it
@@ -54,11 +65,12 @@ end
 
 -- renders a result record -- { command, results, stderr }, what a send
 -- produced and what history.lua stores -- into the result-pane view:
--- (lines, truncations, highlights), or nil if `results` isn't an array
+-- (lines, truncations, highlights, meta), or nil if `results` isn't an
+-- array
 function M.render_record(record)
-  local lines, truncations, highlights = M.render_decoded(record.results, record.command)
+  local lines, truncations, highlights, meta = M.render_decoded(record.results, record.command)
   M.append_stderr(lines, highlights, record.stderr)
-  return lines, truncations, highlights
+  return lines, truncations, highlights, meta
 end
 
 -- renders a decoded array as Markdown lines (see format/markdown.lua)

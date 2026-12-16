@@ -90,18 +90,18 @@ local function paint_file(buf, path)
   f:close()
 
   local ok, record = pcall(vim.json.decode, content)
-  local lines, truncations, highlights
+  local lines, truncations, highlights, meta
   if ok and type(record) == "table" and record[FORMAT_KEY] then
     if type(record.command) ~= "string" then
       record.command = nil
     end
-    lines, truncations, highlights = format.render_record(record)
+    lines, truncations, highlights, meta = format.render_record(record)
   end
   if not lines then
     view.paint(buf, vim.split(content:gsub("\n$", ""), "\n", { plain = true }), nil, nil, "text")
     return
   end
-  view.paint(buf, lines, truncations, highlights)
+  view.paint(buf, lines, truncations, highlights, nil, meta)
   view.set_results(buf, record.results)
 end
 
@@ -228,7 +228,7 @@ function M.open(buf, path)
   vim.bo[buf].buftype = "nofile"
   vim.bo[buf].swapfile = false
   paint_file(buf, path)
-  view.bind_preview(buf)
+  view.bind_keymaps(buf)
   M.bind_keymaps(buf)
 end
 

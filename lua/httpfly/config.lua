@@ -5,7 +5,11 @@ M.defaults = {
   private_env_file = "http-client.private.env.json",
   keymaps = true,
   max_header_value_len = 100,
+  layout = "outline", -- result pane layout: "outline" (summary table, sections in folds) or "unicode" (every section expanded, box-drawn tables)
   preview_keymap = "K",
+  jump_keymap = "<CR>", -- in a result: on a summary row, jump to that request; on a fold heading, toggle it; false = off
+  request_next_keymap = "]r", -- in a result: jump to the next request; false = off
+  request_prev_keymap = "[r", -- in a result: jump to the previous request; false = off
   history_prev_keymap = "[h", -- in a result: show the previous (older) saved result; false = off
   history_next_keymap = "]h", -- in a result: show the next (newer) saved result; false = off
   timeout = nil, -- per-request timeout passed as httpfly's "-timeout", e.g. "2m"; nil = httpfly's default (30s)

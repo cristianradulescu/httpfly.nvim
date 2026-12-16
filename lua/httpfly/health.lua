@@ -34,10 +34,26 @@ local function check_go()
   end
 end
 
+local function check_layout()
+  local layout = require("httpfly.config").options.layout
+  local layouts = vim.tbl_keys(require("httpfly.format").layouts)
+  table.sort(layouts)
+  if require("httpfly.format").layouts[layout] then
+    health.ok("layout: " .. tostring(layout))
+  else
+    health.warn(
+      string.format('unknown layout %q, using "outline"', tostring(layout)),
+      { "Set the layout option to one of: " .. table.concat(layouts, ", ") }
+    )
+  end
+end
+
 function M.check()
   health.start("httpfly backend")
   check_backend()
   check_go()
+  health.start("httpfly options")
+  check_layout()
 end
 
 return M

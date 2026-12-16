@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- An `outline` result pane layout, now the default. It opens with a line
+  naming the environment and counting the outcomes, then a summary
+  table, one row per request with status, method, path, time, size and
+  name, where `<CR>` jumps to that request. Each request shows its status
+  with the reason phrase (`422 Unprocessable Entity`) and its body;
+  headers, the trace and the command are in folds that show what's in
+  them while closed, toggled with `<CR>` or `za`. It applies to opened
+  history files too. Set `layout = "unicode"` to keep the previous
+  layout, with every section expanded.
+- `]r` and `[r` in a result jump to the next/previous request, in either
+  layout; set `request_next_keymap`/`request_prev_keymap` to other keys
+  or `false`. `<CR>` (`jump_keymap`) does the outline layout's jumps and
+  fold toggling.
 - `[h` and `]h` in the result pane step back and forth through earlier
   results saved in `.httpfly/history/`, rendered in place; in an opened
   history file they open the previous/next one. The message line shows
@@ -44,6 +57,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The unicode layout's summary line names the environment the send
+  used (`httpfly results · dev — ...`), like the outline layout.
+- The result pane's command block puts each flag of the `httpfly run`
+  command on its own line, with `\` continuations, so it no longer runs
+  off the side of the split and still pastes into a shell as is. With
+  several invocations (a send-all with `# @download`), each is its own
+  block.
 - History files are now `.httpfly` files holding the result as JSON (the
   command, the backend's `-json` results and stderr) instead of `.txt`
   copies of the rendered text, and opening one in Neovim renders it like
