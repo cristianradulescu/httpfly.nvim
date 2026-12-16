@@ -1,0 +1,45 @@
+# Basic authentication: write the credentials in plain text and httpfly
+# base64-encodes them when the request is sent. See
+# docs/http-file-format.md's "Basic authentication" section.
+#
+# Run `make httpbin-up` first. httpbin's /basic-auth/<user>/<password>
+# answers 200 when the request carries those credentials and 401 when it
+# doesn't. The result pane shows the Authorization header as sent, i.e.
+# encoded. Every request below sends the same credentials, spelled a
+# different way.
+
+@username = demo
+@password = s3cret
+@credentials = demo:s3cret
+@encoded = ZGVtbzpzM2NyZXQ=
+
+###
+# @name ColonForm
+GET http://localhost:8080/basic-auth/{{username}}/{{password}} HTTP/1.1
+Authorization: Basic {{username}}:{{password}}
+
+###
+# @name TwoWordForm
+# JetBrains HTTP Client's spelling: username and password separated by a
+# space.
+GET http://localhost:8080/basic-auth/{{username}}/{{password}} HTTP/1.1
+Authorization: Basic {{username}} {{password}}
+
+###
+# @name OneVariable
+# One variable holding "user:pass".
+GET http://localhost:8080/basic-auth/{{username}}/{{password}} HTTP/1.1
+Authorization: Basic {{credentials}}
+
+###
+# @name AlreadyEncoded
+# One word with no colon is taken as already encoded and sent as written,
+# whether it comes from a variable or is written into the header.
+GET http://localhost:8080/basic-auth/{{username}}/{{password}} HTTP/1.1
+Authorization: Basic {{encoded}}
+
+###
+# @name WrongPassword
+# Expect a 401.
+GET http://localhost:8080/basic-auth/{{username}}/{{password}} HTTP/1.1
+Authorization: Basic {{username}}:wrong

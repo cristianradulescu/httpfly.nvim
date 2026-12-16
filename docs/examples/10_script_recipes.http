@@ -16,6 +16,9 @@
 #
 # The variables set here start with "recipes_" so they don't collide with
 # 3_scripting.http's, which shares the same .httpfly/state.json.
+#
+# 11_basic_auth.http covers Basic authentication from plain-text
+# credentials.
 
 ###
 # @name DebugPrint

@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `client.global` variable. They're in `snippets/http.json` (VS Code
   format) for other snippet engines. See
   [Scripting](docs/scripting.md#snippets).
+- Basic authentication from plain-text credentials: an `Authorization`
+  (or `Proxy-Authorization`) header written as
+  `Basic {{username}}:{{password}}` or JetBrains' `Basic {{username}}
+  {{password}}` is base64-encoded when the request is sent. A single word
+  after `Basic` is taken as already encoded and sent unchanged. The result
+  pane shows the encoded value as sent. See
+  [.http File Format](docs/http-file-format.md#basic-authentication) and
+  `docs/examples/11_basic_auth.http`.
 
 ## [0.4.0] - 2026-11-13
 

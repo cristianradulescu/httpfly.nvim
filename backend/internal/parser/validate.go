@@ -603,6 +603,11 @@ func resolve(req httpfile.Request, vars map[string]string, readFiles bool) (http
 			issues = append(issues, undefinedVariableIssue("header:"+h.Name, name))
 		}
 		issues = append(issues, cycleIssues("header:"+h.Name, cycles)...)
+		// Encode only fully resolved credentials: encoding a literal
+		// "{{password}}" would hide the placeholder the issue names.
+		if isBasicAuthHeader(h.Name) && len(missing) == 0 && len(cycles) == 0 {
+			value = encodeBasicAuth(value)
+		}
 		req.Headers = append(req.Headers, httpfile.Header{Name: h.Name, Value: value})
 	}
 

@@ -274,6 +274,45 @@ variable is substituted raw, so `{{host}}` holding a full
 `http://localhost:8080` prefix works as expected instead of having its `/`
 and `:` mangled into `%2F`/`%3A`.
 
+## Basic authentication
+
+Write `Basic` credentials in plain text and httpfly base64-encodes them
+when the request is sent, after `{{variables}}` are filled in:
+
+```http
+@username = demo
+@password = s3cret
+
+### BasicAuth
+GET http://localhost:8080/basic-auth/{{username}}/{{password}} HTTP/1.1
+Authorization: Basic {{username}}:{{password}}
+# sent as: Authorization: Basic ZGVtbzpzM2NyZXQ=
+```
+
+What follows `Basic` decides what's sent:
+
+| Written as | Sent |
+|---|---|
+| `Basic user:pass` | `user:pass` base64-encoded |
+| `Basic user pass` (JetBrains' form) | joined as `user:pass`, then encoded |
+| `Basic ZGVtbzpzM2NyZXQ=` (one word, no colon) | as written: it's already encoded |
+
+It doesn't matter whether the text comes from the file, from variables
+(`Basic {{username}}:{{password}}`, `Basic {{credentials}}` holding
+`user:pass`, or `{{credentials}}` holding the encoded string) or from a
+pre-request script's `client.global:set`. A colon is never part of a
+base64 string, so already-encoded credentials can't be mistaken for plain
+ones. The password may contain colons and spaces in either form; the
+username can't contain a space, since `user pass` reads as the second
+form. The same applies to `Proxy-Authorization`. The header and the
+`Basic` scheme are matched case-insensitively, and text is encoded as
+UTF-8.
+
+The result pane, history and `:HttpExport` show the encoded value, since
+that's what was sent. A credential whose variable is undefined is left
+unencoded, so the error points at the `{{name}}` still in it. See
+[`examples/11_basic_auth.http`](examples/11_basic_auth.http).
+
 ## File uploads
 
 A body line reading `< path/to/file` is replaced with that file's raw
