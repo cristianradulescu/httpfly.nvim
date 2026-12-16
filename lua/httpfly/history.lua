@@ -102,6 +102,7 @@ local function paint_file(buf, path)
     return
   end
   view.paint(buf, lines, truncations, highlights)
+  view.set_results(buf, record.results)
 end
 
 -- records which history entry buf shows: `path` (nil for a result that

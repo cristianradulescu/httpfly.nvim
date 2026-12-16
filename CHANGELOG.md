@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   history file they open the previous/next one. The message line shows
   the position and time. Set `history_prev_keymap`/`history_next_keymap`
   to other keys, or `false` to turn them off.
-
-- `:HttpExport` (`<leader>hm`) exports the last result as Markdown, e.g.
+- `:HttpExport` (`<leader>hm`) exports the result on screen as Markdown
+  (the current result pane or history file, else what the result pane
+  shows -- an earlier one after `[h` -- else the last send's), e.g.
   to paste into a Jira comment: per request the method and URL, status,
   request headers and body, response headers and body (JSON
   pretty-printed). It's copied to the clipboard (`+` register, or the

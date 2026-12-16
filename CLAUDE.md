@@ -236,9 +236,13 @@ Request flow, end to end:
    file. It's in `ftdetect/`, not
    `plugin/`, so it works with the plugin lazy-loaded on `ft = "http"`
    (lazy.nvim sources `ftdetect/` at startup; the `require` loads it).
-6. `:HttpExport` (`runner.export()`): `run()`/`run_many()` keep the decoded
-   array of the last send that rendered (`last_result`; `format.render()`
-   returns it as a 4th value). Export renders it with
+6. `:HttpExport` (`runner.export()`) exports the result on screen:
+   `view.set_results()` records, per buffer, the decoded results array
+   it shows (`view.paint()` forgets it, so the raw fallback/cancelled
+   message has none). `export_source()` takes the current buffer's (the
+   pane or an opened history file), else the result pane's (which
+   `[h`/`]h` may have moved to an earlier entry), else `last_result`,
+   the last send that rendered. Export renders it with
    `format/markdown.lua` (headers as `Name: value` code blocks rather
    than a Markdown table, so any value survives; code fences longer than
    any backtick run in the body), copies it to `+` (or `"`), and shows it

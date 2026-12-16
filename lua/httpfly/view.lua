@@ -11,10 +11,14 @@ M.filetype = "httpfly"
 
 local ns = vim.api.nvim_create_namespace("httpfly_result")
 
+-- buf -> the decoded -json results array it shows, for :HttpExport
+local shown = {}
+
 -- replaces buf's lines (kept non-modifiable) and its highlights
 -- ({ line (1-based), col_start, col_end, group } entries), and registers
 -- the truncation map for `K`. `filetype` defaults to M.filetype.
 function M.paint(buf, lines, truncations, highlights, filetype)
+  shown[buf] = nil
   preview.set(buf, truncations or {})
   vim.bo[buf].modifiable = true
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
@@ -24,6 +28,18 @@ function M.paint(buf, lines, truncations, highlights, filetype)
   for _, h in ipairs(highlights or {}) do
     vim.api.nvim_buf_add_highlight(buf, ns, h[4], h[1] - 1, h[2], h[3])
   end
+end
+
+-- records the results array buf now shows (call after paint(), which
+-- forgets it), so :HttpExport exports what's on screen
+function M.set_results(buf, results)
+  shown[buf] = results
+end
+
+-- the results array buf shows, or nil (nothing rendered from results:
+-- the raw fallback, a cancelled send, a file that isn't a record)
+function M.results(buf)
+  return shown[buf]
 end
 
 -- binds `K` (the preview_keymap option): the full value under the cursor

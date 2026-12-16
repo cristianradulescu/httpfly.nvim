@@ -18,7 +18,8 @@ local result_buf_name = "httpfly://result"
 -- vim.system() handle (run_many() replaces it per invocation).
 local active
 
--- the decoded -json array of the last send that rendered, for :HttpExport
+-- the decoded -json array of the last send that rendered: what :HttpExport
+-- falls back to when no buffer shows a result
 local last_result
 
 -- opens (or reuses) the result split; focus stays in the window the send
@@ -110,6 +111,7 @@ local function present(buf, cwd, record, raw_fallback)
   last_result = record.results
   local path = history.save(record, cwd)
   view.paint(buf, lines, truncations, highlights)
+  view.set_results(buf, record.results)
   history.set_current(buf, history.dir(cwd), path)
 end
 
@@ -532,12 +534,29 @@ end
 -- register without a clipboard provider) and opens it in a scratch buffer
 -- so it can be reviewed -- it carries the request headers, tokens included
 -- -- or edited and yanked again
+-- what :HttpExport exports: the result shown in the current buffer (the
+-- result pane or an opened history file), else the one the result pane
+-- shows -- which [h/]h may have moved to an earlier one -- else the last
+-- send's
+local function export_source()
+  local results = view.results(vim.api.nvim_get_current_buf())
+  if results then
+    return results
+  end
+  local pane = vim.fn.bufnr(result_buf_name)
+  if pane ~= -1 then
+    results = view.results(pane)
+  end
+  return results or last_result
+end
+
 function M.export()
-  if not last_result then
+  local results = export_source()
+  if not results then
     vim.notify("httpfly: no result to export yet; send a request first", vim.log.levels.WARN)
     return
   end
-  local lines = format.render_markdown(last_result)
+  local lines = format.render_markdown(results)
   local text = table.concat(lines, "\n") .. "\n"
 
   local reg = vim.fn.has("clipboard") == 1 and "+" or '"'
@@ -567,7 +586,7 @@ function M.export()
   end
 
   vim.notify(
-    string.format("httpfly: exported %d request(s) as Markdown to register %s", #last_result, reg),
+    string.format("httpfly: exported %d request(s) as Markdown to register %s", #results, reg),
     vim.log.levels.INFO
   )
 end
