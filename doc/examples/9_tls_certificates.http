@@ -1,5 +1,5 @@
 # TLS certificates per request -- the equivalents of curl's --cert, --key
-# and --cacert. See docs/http-file-format.md's "TLS certificates" section.
+# and --cacert. See doc/http-file-format.md's "TLS certificates" section.
 #
 # For illustration only: the hosts and the certs/ files below don't exist,
 # so sending these fails ("could not read file ..."). Point them at your

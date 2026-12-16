@@ -17,7 +17,7 @@
 #
 # The Post request also uses two built-in dynamic variables -- {{$uuid}}
 # and {{$isoTimestamp}} -- generated fresh each time the request is sent
-# (see docs/http-file-format.md's "Dynamic variables").
+# (see doc/http-file-format.md's "Dynamic variables").
 
 @host = http://localhost:8080
 @greeting = hello

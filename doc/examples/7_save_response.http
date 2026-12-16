@@ -1,6 +1,6 @@
 # Saving a response body to disk yourself, via a post-request script and
 # the preloaded "ioutil" module (same mechanism 6_shell_auth.http uses for
-# "cmd"). See docs/scripting.md's "File reads and running commands" section.
+# "cmd"). See doc/scripting.md's "File reads and running commands" section.
 #
 # response.body is always the raw response text in httpfly, regardless of
 # Content-Type -- it's never pre-parsed into an object for you. That makes

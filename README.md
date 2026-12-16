@@ -158,16 +158,18 @@ Add it to your `.gitignore`:
 
 ## Documentation
 
-- [.http file format](docs/http-file-format.md): requests, metadata,
+`:help httpfly` covers the essentials inside Neovim. The full reference:
+
+- [.http file format](doc/http-file-format.md): requests, metadata,
   variables, file uploads
-- [Environments](docs/environments.md): `http-client.env.json`, private
+- [Environments](doc/environments.md): `http-client.env.json`, private
   overrides, and how the file is found
-- [Scripting](docs/scripting.md): Lua pre-/post-request scripts,
-  persisted variables, and [snippets](docs/scripting.md#snippets) for
+- [Scripting](doc/scripting.md): Lua pre-/post-request scripts,
+  persisted variables, and [snippets](doc/scripting.md#snippets) for
   blink.cmp
-- [Examples](docs/examples/): runnable `.http` files. Run
+- [Examples](doc/examples/): runnable `.http` files. Run
   `make httpbin-up` first for a local test server (needs Docker).
-- [Backend](docs/backend.md): how the plugin runs httpfly, its command
+- [Backend](doc/backend.md): how the plugin runs httpfly, its command
   line and its JSON output
 
 ## Development
@@ -179,6 +181,6 @@ both:
 ```sh
 make build        # compile the backend into bin/httpfly
 make check        # gofmt check, go vet, go test, stylua --check
-make httpbin-up   # local httpbin on :8080 for docs/examples
+make httpbin-up   # local httpbin on :8080 for doc/examples
 make httpbin-down
 ```

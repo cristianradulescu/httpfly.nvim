@@ -4,7 +4,7 @@
 # coping with a body that isn't JSON, refusing to send a request whose
 # token is missing or expired, saving a response only when it succeeded,
 # logging every response to a file, taking a CSRF token from an HTML page,
-# and walking through a paged API one send at a time. docs/scripting.md's
+# and walking through a paged API one send at a time. doc/scripting.md's
 # "Recipes" section walks through the same scripts.
 #
 # Files the scripts write (saved responses, the response log) go under

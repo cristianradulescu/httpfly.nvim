@@ -21,10 +21,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   `backend/CLAUDE.md` for its internals — read that before changing Go
   code.
 
-User docs live in `docs/` (`.http` format, environments, scripting, and
-`docs/backend.md` for the CLI and `-json` contract), with runnable
-examples in `docs/examples/`. `README.md` is the front page and links
-into them. Keep user-facing detail in `docs/`, not here.
+User docs live in `doc/` (`.http` format, environments, scripting, and
+`doc/backend.md` for the CLI and `-json` contract), with runnable
+examples in `doc/examples/`. `README.md` is the front page and links
+into them. Keep user-facing detail in `doc/`, not here. `doc/httpfly.txt`
+is the vimdoc (`:help httpfly`), a summary of the Markdown docs: update it
+too when a command, option, key or default changes. It's also what keeps
+`doc/` from tripping lazy.nvim's `:helptags` step (`E151` on a `doc/`
+with no `.txt`), so don't remove it.
 
 ## Build, check, version
 
@@ -196,7 +200,7 @@ Request flow, end to end:
      (`scope = "local"`, so they don't follow the window to other
      buffers). `view.foldtext()` returns `{text, hl}` chunks built from
      the fold's `title`/`detail`, looked up by `v:foldstart`.
-   - **Per-request JSON shape** (see `docs/backend.md#-json`): each array
+   - **Per-request JSON shape** (see `doc/backend.md#-json`): each array
      element is `{name, request:{method,url,proto,headers,body},
      response:{status_code,headers,body,download_path?,tls?}, final_url?,
      script_error?, error?, duration_ms, trace?}` (`trace`, a list of
@@ -340,7 +344,7 @@ nvim --headless -u NONE -c "filetype plugin on" -c "set rtp+=." \
 ```
 
 To see the actual JSON shape (useful when extending `format.lua`), run
-`bin/httpfly run -json <file>` directly (e.g. in `docs/examples/` with
+`bin/httpfly run -json <file>` directly (e.g. in `doc/examples/` with
 `make httpbin-up`).
 
 ## Style

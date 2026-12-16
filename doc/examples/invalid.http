@@ -1,5 +1,5 @@
 # A grab-bag of broken/questionable requests, one issue per block, for
-# exercising `httpfly validate` (see docs/backend.md). Not meant to be
+# exercising `httpfly validate` (see doc/backend.md). Not meant to be
 # sent -- most of these would fail anyway. See 1_basic.http and
 # 2_variables.http for well-formed examples.
 #

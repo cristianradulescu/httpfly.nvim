@@ -43,7 +43,7 @@ parse error, is shown in its own section.
 ```sh
 make build
 make httpbin-up                       # local httpbin on :8080 (needs Docker)
-cd docs/examples
+cd doc/examples
 ../../bin/httpfly run 1_basic.http
 ../../bin/httpfly run -name Login 3_scripting.http
 ../../bin/httpfly validate invalid.http
@@ -215,7 +215,7 @@ request's still-templated body — use a literal, already-resolved path if
 you plan to `to-curl` it.
 
 ```sh
-httpfly convert to-curl -name Login docs/examples/3_scripting.http
+httpfly convert to-curl -name Login doc/examples/3_scripting.http
 ```
 
 ### `help`

@@ -1,6 +1,6 @@
 # Basic authentication: write the credentials in plain text and httpfly
 # base64-encodes them when the request is sent. See
-# docs/http-file-format.md's "Basic authentication" section.
+# doc/http-file-format.md's "Basic authentication" section.
 #
 # Run `make httpbin-up` first. httpbin's /basic-auth/<user>/<password>
 # answers 200 when the request carries those credentials and 401 when it

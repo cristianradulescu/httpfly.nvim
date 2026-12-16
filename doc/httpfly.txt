@@ -1,0 +1,423 @@
+*httpfly.txt*       Send requests from .http files and view the responses
+
+==============================================================================
+CONTENTS                                                    *httpfly-contents*
+
+  1. Introduction ............................... |httpfly-introduction|
+  2. Requirements ............................... |httpfly-requirements|
+  3. Installation ............................... |httpfly-installation|
+  4. Configuration .............................. |httpfly-configuration|
+  5. Commands ................................... |httpfly-commands|
+  6. Keymaps .................................... |httpfly-keymaps|
+  7. The result pane ............................ |httpfly-result|
+  8. The .http format ........................... |httpfly-format|
+  9. Environments ............................... |httpfly-environments|
+ 10. Scripting .................................. |httpfly-scripting|
+ 11. Downloads .................................. |httpfly-download|
+ 12. The .httpfly directory ..................... |httpfly-directory|
+ 13. Health ..................................... |httpfly-health|
+ 14. More documentation ......................... |httpfly-more|
+
+==============================================================================
+1. Introduction                                         *httpfly-introduction*
+
+httpfly.nvim sends requests from JetBrains-style `.http` files and shows
+the responses in a colored result pane:
+
+- `###`-separated requests with `{{variables}}`, dynamic values
+  (`{{$uuid}}`, `{{$timestamp}}`, ...), proxies and file uploads
+- environments from `http-client.env.json`, with an optional uncommitted
+  `http-client.private.env.json`
+- Lua pre-/post-request scripts, with variables that persist across sends
+  (e.g. a login token)
+- headers as tables, JSON bodies pretty-printed and highlighted
+- response bodies saved to disk with `# @download`
+- a saved copy of every result
+
+Requests are sent by httpfly, a small Go program in the plugin's
+`backend/` directory, compiled when the plugin is installed.
+
+==============================================================================
+2. Requirements                                         *httpfly-requirements*
+
+- Neovim 0.10+
+- Go 1.26+ and `make`, to build the backend
+- optional: the tree-sitter `http` parser, for highlighting (scripts are
+  highlighted as Lua)
+- optional: blink.cmp, for the script snippets
+
+==============================================================================
+3. Installation                                         *httpfly-installation*
+
+With lazy.nvim: >lua
+    {
+      "cristianradulescu/httpfly.nvim",
+      ft = "http",
+      build = "make build",
+      opts = {},
+    }
+<
+`make build` compiles the backend into the plugin's own `bin/httpfly`,
+and lazy.nvim reruns it on every update. With other plugin managers, run
+`make build` in the plugin directory after installing or updating.
+|:checkhealth| httpfly shows whether the backend is built.
+
+==============================================================================
+4. Configuration                     *httpfly-configuration* *httpfly.setup()*
+
+Call `require("httpfly").setup(opts)` (lazy.nvim does it for `opts`).
+Every option is optional; these are the defaults: >lua
+    require("httpfly").setup({
+      env_file = "http-client.env.json",
+      private_env_file = "http-client.private.env.json",
+      keymaps = true,
+      max_header_value_len = 100,
+      layout = "outline",
+      preview_keymap = "K",
+      help_keymap = "g?",
+      jump_keymap = "<CR>",
+      request_next_keymap = "]r",
+      request_prev_keymap = "[r",
+      history_prev_keymap = "[h",
+      history_next_keymap = "]h",
+      timeout = nil,
+      verbose = false,
+      history_limit = nil,
+      snippets = true,
+    })
+<
+                                                    *httpfly-option-env_file*
+env_file ~
+    Name of the environment file. See |httpfly-environments|.
+
+                                            *httpfly-option-private_env_file*
+private_env_file ~
+    Name of the private overlay, looked up next to `env_file`.
+
+                                                     *httpfly-option-keymaps*
+keymaps ~
+    Set the `<leader>h*` keymaps in `.http` buffers. See |httpfly-keymaps|.
+
+                                        *httpfly-option-max_header_value_len*
+max_header_value_len ~
+    Header values longer than this are truncated in tables; |httpfly-K|
+    shows them in full.
+
+                                                      *httpfly-option-layout*
+layout ~
+    How the result pane looks: `"outline"` or `"unicode"`. See
+    |httpfly-layouts|.
+
+                                              *httpfly-option-preview_keymap*
+                                                 *httpfly-option-help_keymap*
+                                                 *httpfly-option-jump_keymap*
+                                         *httpfly-option-request_next_keymap*
+                                         *httpfly-option-request_prev_keymap*
+                                         *httpfly-option-history_prev_keymap*
+                                         *httpfly-option-history_next_keymap*
+*_keymap ~
+    The keys of the result pane (and, for `help_keymap`, of a `.http`
+    buffer). See |httpfly-result-keys|. `false` turns a key off.
+
+                                                     *httpfly-option-timeout*
+timeout ~
+    Per-request timeout, as a Go duration such as `"2m"` or `"500ms"`.
+    `nil` uses httpfly's default, 30 seconds.
+
+                                                     *httpfly-option-verbose*
+verbose ~
+    Show a connection trace per request (DNS, connect, proxy, TLS,
+    redirects) in a "Trace" section of the result.
+
+                                               *httpfly-option-history_limit*
+history_limit ~
+    Keep only the newest N files in `.httpfly/history/` after each save.
+    `nil` keeps everything.
+
+                                                    *httpfly-option-snippets*
+snippets ~
+    Offer the script snippets in blink.cmp, if it's installed. See
+    |httpfly-snippets|.
+
+==============================================================================
+5. Commands                                                 *httpfly-commands*
+
+                                                                   *:HttpSend*
+:HttpSend
+    Send the request under the cursor. The request needs a name
+    (|httpfly-format|).
+
+                                                                *:HttpSendAll*
+:HttpSendAll
+    Send every request in the file, in order.
+
+                                                                 *:HttpCancel*
+:HttpCancel
+    Stop the send that's still running. Only one send runs at a time:
+    while one runs, another is refused.
+
+                                                                 *:HttpExport*
+:HttpExport
+    Render the result on screen (the result pane, or the opened history
+    file) as Markdown, copy it to the `+` register (or `"` without a
+    clipboard), and show it in a buffer in a new tab.
+
+                                                                *:HttpHistory*
+:HttpHistory
+    Open the result pane on the newest saved result, without sending.
+    Use |httpfly-[h| and |httpfly-]h| to step through older ones.
+
+                                                                    *:HttpEnv*
+:HttpEnv [{name}]
+    Without an argument, pick the environment from a list of every
+    environment in both environment files. With {name}, select it
+    directly (<Tab> completes). See |httpfly-environments|.
+
+                                                                *:HttpEnvVars*
+:HttpEnvVars
+    Show the resolved variables of the selected environment, including
+    values persisted by scripts, marked `(session)` or `(overridden by
+    session)`.
+
+                                                           *:HttpSessionClear*
+:HttpSessionClear
+    Delete the variables persisted by scripts (`.httpfly/state.json`),
+    e.g. once a token has expired.
+
+==============================================================================
+6. Keymaps                                                   *httpfly-keymaps*
+
+In a `.http` buffer, with the `keymaps` option on (the default):
+
+    Key           Command ~
+    <leader>hs    |:HttpSend|
+    <leader>ha    |:HttpSendAll|
+    <leader>hx    |:HttpCancel|
+    <leader>hm    |:HttpExport|
+    <leader>hh    |:HttpHistory|
+    <leader>he    |:HttpEnv|
+    <leader>hv    |:HttpEnvVars|
+    <leader>hc    |:HttpSessionClear|
+    g?            show a legend of these keys
+
+The winbar shows the selected environment and a "g? keys" hint.
+
+To use your own keys, set `keymaps = false` and map the commands.
+
+==============================================================================
+7. The result pane                                            *httpfly-result*
+
+The result opens in a vertical split (`httpfly://result`) and the cursor
+stays in the `.http` file. Every send reuses the same pane. Its first
+line shows when the send ran.
+
+                                                         *httpfly-result-keys*
+Keys in the result pane and in an opened history file:
+
+    Key      Does ~
+    <CR>     on a summary row: jump to its request; on a section heading:
+             open or close it                             *httpfly-<CR>*
+    ]r       jump to the next request                     *httpfly-]r*
+    [r       jump to the previous request                 *httpfly-[r*
+    za zR zM toggle a section / open all / close all
+    K        show the full value under the cursor in a    *httpfly-K*
+             floating window (a truncated header value, a long line)
+    [h       show the previous (older) saved result       *httpfly-[h*
+    ]h       show the next (newer) saved result           *httpfly-]h*
+    q        close the result pane (not in a history file)
+    g?       show a legend of these keys
+
+Each key comes from an option (|httpfly-configuration|).
+
+                                                             *httpfly-layouts*
+The `layout` option picks how the pane looks:
+
+"outline" (default) ~
+    A line naming the environment and counting the outcomes, then a
+    summary table, one row per request (status, method, path, time, size,
+    name). Each request shows its status and body; headers, the trace and
+    the command are folded into one line each, listing what's inside.
+
+"unicode" ~
+    Every section expanded: the command, then per request its request and
+    response headers in box-drawn tables and its bodies.
+
+The layout also applies to saved results opened from history.
+
+Output a script prints (`print(...)`) is shown in its own section after
+the results. If the backend fails before producing results (e.g. a
+parse error), its raw output is shown instead.
+
+==============================================================================
+8. The .http format                                           *httpfly-format*
+
+One or more requests, separated by lines starting with `###`. Every
+request needs a name: trailing text on its `###` line, or a `# @name`
+line. >http
+    @host = http://localhost:8080
+
+    ### GetUser
+    GET {{host}}/users/1 HTTP/1.1
+    Accept: application/json
+
+    ### CreateUser
+    POST {{host}}/users HTTP/1.1
+    Content-Type: application/json
+
+    {"name": "Ada"}
+<
+A block is: optional comments, metadata and local variables; one request
+line `METHOD URL [PROTO]` with an absolute URL; header lines
+`Name: Value`; then, after an optional blank line, the body.
+
+                                                    *httpfly-format-metadata*
+Metadata is a `# @key value` comment line:
+
+    Key                    Meaning ~
+    name                   the request's name (required)
+    proxy                  proxy URL (http, https, socks5, socks5h); may be
+                           set before the first `###` for every request
+    clientCertificate      PEM client certificate (mutual TLS)
+    clientCertificateKey   its PEM private key, if in a separate file
+    caCertificate          extra PEM CA certificate to trust
+    download [name]        save the body to disk, |httpfly-download|
+    lang                   script language; only `lua` is supported
+
+                                                   *httpfly-format-variables*
+`{{name}}` in the URL, a header value or the body is replaced with a
+variable's value. `@key = value` before the first `###` declares a
+variable for the whole file; inside a request it's local to that request.
+
+Precedence, highest to lowest:
+    local variable > persisted `client.global` (|httpfly-scripting|) >
+    selected environment (|httpfly-environments|) > file-level variable
+
+A request that still has an undefined `{{name}}` when it's about to be
+sent isn't sent; the result shows an error instead.
+
+Dynamic variables are generated fresh for every occurrence:
+
+    {{$uuid}}           a random version-4 UUID
+    {{$timestamp}}      current Unix time in seconds
+    {{$isoTimestamp}}   current UTC time, RFC 3339
+    {{$randomInt}}      a random integer from 0 to 1000
+
+A body line `< path` splices in a file's contents (whole body, or one
+multipart part).
+
+==============================================================================
+9. Environments                                         *httpfly-environments*
+
+`http-client.env.json` is a JSON object whose top-level keys are
+environment names, plus the optional `$shared` holding defaults for every
+environment: >json
+    {
+      "$shared": { "api_version": "v2" },
+      "dev":     { "host": "http://localhost:8080" },
+      "prod":    { "host": "https://api.example.com" }
+    }
+<
+Values are strings, numbers or booleans. An optional
+`http-client.private.env.json` next to it, of the same shape, overrides
+it key by key and can add environments; keep it out of version control.
+Precedence, lowest to highest: public `$shared`, public environment,
+private `$shared`, private environment.
+
+The plugin searches upward from the `.http` file's directory for the
+nearest directory holding either file. One file at a project root serves
+`.http` files nested at any depth below it. That directory is also where
+`.httpfly/` lives and what relative paths (`< file` bodies, `cmd.exec`)
+resolve from. Without either file, the `.http` file's own directory is
+used.
+
+Select an environment with |:HttpEnv|; the winbar shows it. The selection
+is remembered per environment file.
+
+==============================================================================
+10. Scripting                                              *httpfly-scripting*
+
+A request can carry a Lua 5.1 script that runs before it's sent
+(`< {% ... %}`, placed before the request line) and/or after its response
+arrives (`> {% ... %}`, placed after the body): >http
+    ### Login
+    POST {{host}}/login HTTP/1.1
+
+    > {%
+      local json = require("json")
+      local data = json.decode(response.body)
+      client.global:set("auth_token", data.token)
+    %}
+<
+    client.global:get(name)         a persisted variable, or nil
+    client.global:set(name, value)  persist a variable (a string)
+    response.status                 status code (post-request only)
+    response.headers                name -> list of values; names in
+                                    canonical form, e.g. "Content-Type"
+    response.body                   the raw body, as a string
+
+The modules `json`, `ioutil`, `filepath` and `cmd` can be `require`d.
+Scripts run with the same access to files and commands as Neovim: there
+is no sandbox.
+
+                                                 *httpfly-scripting-persist*
+`client.global:set()` writes to `.httpfly/state.json` immediately, so the
+value is used by later requests of the same send and by later sends.
+Values are kept separately per environment. |:HttpEnvVars| shows them,
+|:HttpSessionClear| deletes them.
+
+                                                            *httpfly-snippets*
+With blink.cmp installed, the snippets `post200` (a post-request script
+that decodes a 200 JSON response) and `preset` (a pre-request script that
+sets a variable) are offered in `.http` buffers, with no blink
+configuration. The file is `snippets/http.json` in the plugin directory
+(VS Code format), for other snippet engines.
+
+With the tree-sitter `http` parser installed, scripts are highlighted as
+Lua.
+
+==============================================================================
+11. Downloads                                               *httpfly-download*
+
+Add `# @download` to a request to save its response body, byte for byte,
+under `.httpfly/downloads/` instead of showing it. The file is named
+after the URL's last path segment; `# @download name.ext` chooses the
+name. The result shows the saved path. >http
+    ### GetLogo
+    # @download logo.png
+    GET https://example.com/logo.png HTTP/1.1
+<
+==============================================================================
+12. The .httpfly directory                                 *httpfly-directory*
+
+Created next to `http-client.env.json` (or the `.http` file, without
+one), it holds:
+
+    state.json    variables persisted by scripts, possibly secrets
+    history/      one `.httpfly` file per send, readable only by you
+    downloads/    `# @download` files
+
+Opening a history file shows it like the result pane, with the same keys
+(|httpfly-result-keys|); on disk it's JSON. Set `history_limit` to keep
+only the newest ones. Add `.httpfly/` to your `.gitignore`.
+
+==============================================================================
+13. Health                                                    *httpfly-health*
+
+`:checkhealth httpfly` checks that the backend is built and runs (and
+points at `make build` when it isn't), that `go` is installed to rebuild
+it, and that the `layout` option is valid.
+
+==============================================================================
+14. More documentation                                          *httpfly-more*
+
+The plugin's `doc/` directory has the full reference in Markdown, also
+readable at https://github.com/cristianradulescu/httpfly.nvim/tree/main/doc
+
+    http-file-format.md   requests, metadata, variables, file uploads
+    environments.md       environment files and how they're found
+    scripting.md          the script API, persistence, recipes
+    backend.md            the httpfly command line and its JSON output
+    examples/             runnable `.http` files
+
+==============================================================================
+ vim:tw=78:ts=8:noet:ft=help:norl:

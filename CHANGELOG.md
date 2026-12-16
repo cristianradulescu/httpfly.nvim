@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `:help httpfly`: a vimdoc covering installation, options, commands,
+  keys, the result pane, the `.http` format, environments and scripting.
+
+### Changed
+
+- The Markdown docs and examples moved from `docs/` to `doc/`, next to
+  the vimdoc. A `doc/` directory left over from an older checkout with no
+  help file in it made lazy.nvim's update fail with
+  `E151: No match: .../doc/**/*.txt`; it now holds `httpfly.txt`.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added
@@ -54,15 +66,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   otherwise, and `preset`, a pre-request script that sets a
   `client.global` variable. They're in `snippets/http.json` (VS Code
   format) for other snippet engines. See
-  [Scripting](docs/scripting.md#snippets).
+  [Scripting](doc/scripting.md#snippets).
 - Basic authentication from plain-text credentials: an `Authorization`
   (or `Proxy-Authorization`) header written as
   `Basic {{username}}:{{password}}` or JetBrains' `Basic {{username}}
   {{password}}` is base64-encoded when the request is sent. A single word
   after `Basic` is taken as already encoded and sent unchanged. The result
   pane shows the encoded value as sent. See
-  [.http File Format](docs/http-file-format.md#basic-authentication) and
-  `docs/examples/11_basic_auth.http`.
+  [.http File Format](doc/http-file-format.md#basic-authentication) and
+  `doc/examples/11_basic_auth.http`.
 
 ### Changed
 
@@ -112,7 +124,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one page per send. Also what happens when a script fails, and the
   gotchas of the `json` module, `ioutil.write_file` and header name case.
   They run against httpbin in the new
-  `docs/examples/10_script_recipes.http`.
+  `doc/examples/10_script_recipes.http`.
 
 - Multiline URLs: indented lines starting with `/`, `?` or `&` right after
   the request line are appended to its URL, JetBrains HTTP Client style,
@@ -171,7 +183,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `#` comment lines among a request's headers, to disable a header in
   place.
 - Documentation for the `.http` format, environments, scripting and the
-  backend in `docs/`, with runnable examples in `docs/examples/`.
+  backend in `doc/`, with runnable examples in `doc/examples/`.
 
 ### Fixed
 
