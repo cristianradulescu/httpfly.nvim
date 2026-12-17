@@ -92,7 +92,7 @@ function M.render(decoded)
     local rreq = req.request or {}
     local resp = req.response
 
-    table.insert(out, "### " .. shared.one_line(req.name or "(unnamed)"))
+    table.insert(out, "### " .. shared.request_title(req, "(unnamed)"))
     table.insert(out, "")
     table.insert(out, string.format("`%s %s`", shared.one_line(rreq.method or "?"), shared.one_line(rreq.url or "?")))
     table.insert(out, "")

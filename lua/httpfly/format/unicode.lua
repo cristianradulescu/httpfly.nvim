@@ -177,7 +177,7 @@ function M.render(decoded, cmd_str, time)
   for _, req in ipairs(decoded) do
     local rreq = req.request or {}
     local resp = req.response
-    local title = shared.one_line(req.name or "")
+    local title = shared.request_title(req)
     local heavy_rule = string.rep(RULE_HEAVY, math.max(vim.fn.strdisplaywidth(title) + 2, 20))
 
     table.insert(out, heavy_rule)

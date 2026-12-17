@@ -60,10 +60,10 @@ func (g *GlobalState) set(name, value string) error {
 // RunPreScript executes a request's "< {% ... %}" script before it's sent.
 // It can read/write persisted globals via client.global, and use the
 // preloaded cmd/ioutil/filepath/json modules for file and command work.
-func RunPreScript(source string, global *GlobalState) error {
+func RunPreScript(source string, global *GlobalState, iter *Iteration) error {
 	L := newState()
 	defer L.Close()
-	registerClient(L, global)
+	registerClient(L, global, iter)
 	if err := L.DoString(source); err != nil {
 		return fmt.Errorf("pre-request script: %w", err)
 	}
@@ -72,10 +72,10 @@ func RunPreScript(source string, global *GlobalState) error {
 
 // RunPostScript executes a request's "> {% ... %}" script after its
 // response is received. It additionally has access to response.
-func RunPostScript(source string, result client.Result, global *GlobalState) error {
+func RunPostScript(source string, result client.Result, global *GlobalState, iter *Iteration) error {
 	L := newState()
 	defer L.Close()
-	registerClient(L, global)
+	registerClient(L, global, iter)
 	registerResponse(L, result)
 	if err := L.DoString(source); err != nil {
 		return fmt.Errorf("post-request script: %w", err)
@@ -116,9 +116,18 @@ func luaPrint(L *lua.LState) int {
 	return 0
 }
 
+// Iteration is the "# @repeat" iteration a script runs for, exposed as
+// client.iteration; nil for a request without "@repeat".
+type Iteration struct {
+	Index int               // 1-based
+	Count int               // total iterations
+	Vars  map[string]string // the "@repeat name = ..." variable, if any
+}
+
 // registerClient exposes "client.global:get(name)" (nil if unset) /
-// "client.global:set(name, value)".
-func registerClient(L *lua.LState, global *GlobalState) {
+// "client.global:set(name, value)", and "client.iteration" ({index,
+// count, vars}) when iter is non-nil.
+func registerClient(L *lua.LState, global *GlobalState, iter *Iteration) {
 	globalTbl := L.NewTable()
 	globalTbl.RawSetString("get", L.NewFunction(func(L *lua.LState) int {
 		name := L.CheckString(2)
@@ -141,6 +150,17 @@ func registerClient(L *lua.LState, global *GlobalState) {
 
 	client := L.NewTable()
 	client.RawSetString("global", globalTbl)
+	if iter != nil {
+		iterTbl := L.NewTable()
+		iterTbl.RawSetString("index", lua.LNumber(iter.Index))
+		iterTbl.RawSetString("count", lua.LNumber(iter.Count))
+		vars := L.NewTable()
+		for k, v := range iter.Vars {
+			vars.RawSetString(k, lua.LString(v))
+		}
+		iterTbl.RawSetString("vars", vars)
+		client.RawSetString("iteration", iterTbl)
+	}
 	L.SetGlobal("client", client)
 }
 

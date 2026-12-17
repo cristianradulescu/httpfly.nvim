@@ -90,6 +90,8 @@ always sent exactly as written.
 | `clientCertificate` | No | request only | A PEM client certificate to present to the server (mutual TLS). See [below](#tls-certificates). |
 | `clientCertificateKey` | No | request only | The PEM private key for `clientCertificate`, if it's in a separate file. |
 | `caCertificate` | No | request only | A PEM CA certificate to trust, in addition to the system's, when verifying the server. |
+| `repeat` | No | request only | Send the request several times: `# @repeat 3`, or once per value with `# @repeat name = a, b, c`. See [below](#repeat). |
+| `repeat-delay` | No | request only | How long to wait between two `@repeat` iterations, e.g. `500ms` or `2s`. |
 | `download` | No | request only | Save the response body to `.httpfly/downloads/` instead of showing it. `# @download` names the file after the URL's last path segment; `# @download name.ext` sets the name. See the [README](../README.md#downloading-files). |
 
 Any other `@key` is accepted and ignored (`validate` reports it as a
@@ -158,6 +160,48 @@ they're per-request metadata rather than environment-file settings;
 See [`examples/9_tls_certificates.http`](examples/9_tls_certificates.http)
 for more combinations (it uses placeholder paths, so it isn't runnable as-is).
 
+### `repeat`
+
+```http
+###
+# @name GetUser
+# @repeat user_id = 101, 102, 103
+GET http://localhost:8080/get?id={{user_id}} HTTP/1.1
+
+###
+# @name Ping
+# @repeat 5
+# @repeat-delay 500ms
+GET http://localhost:8080/get?attempt={{repeat_index}} HTTP/1.1
+```
+
+One send of a request with `@repeat` sends it once per iteration, in
+order, and shows each iteration as its own result, titled with its name
+and iteration (`GetUser [2/3] user_id=102`). This works the same with
+`:HttpSend`, `:HttpSendAll` and `httpfly run`.
+
+- `# @repeat name = a, b, c` runs one iteration per value, with
+  `{{name}}` set to that value. Values are split on `,` and trimmed.
+  There's no quoting, so a value can't contain a comma. Values are
+  literal: a `{{variable}}` in one isn't filled in.
+- `# @repeat N` runs `N` identical iterations (at least 1).
+- Every iteration also has `{{repeat_index}}` (starting at 1) and
+  `{{repeat_count}}`.
+- An iteration's variables take precedence over every other variable,
+  including the request's own local `@key = value`. `validate` warns when
+  a local variable has the same name, since it would never be used.
+- Each iteration runs the request's pre- and post-request scripts, which
+  see the iteration as [`client.iteration`](scripting.md#object-model).
+  A `client.global` value set in one iteration is used by the next.
+- A failed iteration doesn't stop the rest.
+- `# @repeat-delay D` waits `D` (a duration such as `500ms` or `2s`)
+  between two iterations, not before the first. Without `@repeat` it's
+  ignored, with a warning.
+- One `@repeat` per request, with one variable. `@download` can't be
+  combined with it, since every iteration would overwrite the same file.
+
+See [`examples/12_repeat.http`](examples/12_repeat.http).
+
 ## Variables
 
 `{{name}}` anywhere in the URL, a header value, or the body is replaced
@@ -200,8 +244,9 @@ GET http://localhost:8080/get?env={{env}} HTTP/1.1   # -> env=prod
 GET http://localhost:8080/get?env={{env}} HTTP/1.1   # -> env=dev
 ```
 
-Precedence, highest to lowest: **local variable > persisted `client.global`
-(scripting) > selected environment > global (prelude) variable**.
+Precedence, highest to lowest: **[`@repeat`](#repeat) iteration variable >
+local variable > persisted `client.global` (scripting) > selected
+environment > global (prelude) variable**.
 See [Environments](environments.md) and [Scripting](scripting.md) for the
 middle two tiers.
 

@@ -13,6 +13,7 @@ responses in a colored result pane.
   (e.g. a login token)
 - Headers as tables, and JSON bodies pretty-printed and highlighted
 - Response bodies saved to disk with `# @download`
+- One request sent once per value, or N times, with `# @repeat`
 - A saved copy of every result
 
 Requests are sent by httpfly, a small Go program in [`backend/`](backend/)

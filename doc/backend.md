@@ -270,10 +270,16 @@ Each request becomes one object in a JSON array:
     "final_url": "... (only present if the request was redirected)",
     "script_error": "... (only present if a post-request script errored)",
     "duration_ms": 12,
-    "trace": ["   0.1ms  GET https://example.com/get?greeting=hi", "... (only present with -v)"]
+    "trace": ["   0.1ms  GET https://example.com/get?greeting=hi", "... (only present with -v)"],
+    "iteration": { "index": 2, "count": 3, "vars": { "user_id": "102" } }
   }
 ]
 ```
+
+`iteration` is only present for a request with
+[`# @repeat`](http-file-format.md#repeat): each iteration is its own
+object, all with the same `name`. `vars` is left out for a count
+(`# @repeat 3`).
 
 Headers are always `name -> array of values` (never a bare string), since a
 header name can legitimately repeat (`Set-Cookie` being the common case).

@@ -40,12 +40,13 @@ httpfly loads to replace it again.
 ## Snippets
 
 `snippets/http.json` in the plugin directory holds VS Code-style snippets
-for the two most common scripts:
+for the two most common scripts, plus one for `# @repeat`:
 
 | Prefix | Expands to |
 |---|---|
 | `post200` | A post-request script that decodes the JSON body when the status is 200 (with a placeholder line that stores a field with `client.global:set`), and raises a script error for any other status or a body that isn't JSON. |
 | `preset` | A pre-request script that sets a `client.global` variable, for a `{{name}}` placeholder in the request. |
+| `repeat` | A `# @repeat name = a, b, c` line, for sending the request once per value (see [`@repeat`](http-file-format.md#repeat)). |
 
 With [blink.cmp](https://github.com/saghen/blink.cmp) installed, httpfly
 registers them as a snippet source of its own (`httpfly` in the menu) for
@@ -62,6 +63,7 @@ Any other snippet engine that reads VS Code-format files (LuaSnip's
 | Global | Available in | Meaning |
 |---|---|---|
 | `client.global:get(name)` / `client.global:set(name, value)` | pre- and post-request | Persisted variables — see [Persistence](#persistence) below. `get` returns `nil` for a variable that was never set (so `client.global:get("token") or "default"` works as expected); a value is always a string, and `set` takes a string (a number is converted to one). |
+| `client.iteration` | pre- and post-request | For a request with [`# @repeat`](http-file-format.md#repeat), the current iteration: `index` (starting at 1), `count`, and `vars` (`{name = value}` for `# @repeat name = ...`, empty for a count). `nil` for a request without `@repeat`. Changing it has no effect. |
 | `response.status` | post-request only | The HTTP status code, as a number, e.g. `200`. |
 | `response.headers` | post-request only | A table of header name → list of values (a header can repeat, e.g. `Set-Cookie`), so `response.headers["Content-Type"][1]` is the first value. |
 | `response.body` | post-request only | The raw response body as a string. Parse it with `json.decode(response.body)` (see below) if it's JSON. |
@@ -256,7 +258,7 @@ isn't sent. The result pane shows an error for it instead, so a literal
 Persisted `client.global` variables sit between the environment and a
 request's own local variables:
 
-**local variable > persisted `client.global` > selected environment > file's global (prelude)**
+**[`@repeat`](http-file-format.md#repeat) iteration variable > local variable > persisted `client.global` > selected environment > file's global (prelude)**
 
 See [.http File Format](http-file-format.md#variables) and
 [Environments](environments.md#precedence) for the other tiers.
@@ -533,5 +535,7 @@ instead, store `page + 1`. The example file does that.
   a response body from a post-request script.
 - [`examples/10_script_recipes.http`](examples/10_script_recipes.http):
   the [Recipes](#recipes) and [Debug output](#debug-output) above.
+- [`examples/12_repeat.http`](examples/12_repeat.http): `# @repeat`,
+  including a script that reads `client.iteration`.
 
 They all run against the local httpbin container (`make httpbin-up`).

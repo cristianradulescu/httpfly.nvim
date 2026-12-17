@@ -316,6 +316,9 @@ var localOnlyMetadata = map[string]bool{
 	"clientCertificate":    true,
 	"clientCertificateKey": true,
 	"caCertificate":        true,
+	// Iterations of one request.
+	"repeat":       true,
+	"repeat-delay": true,
 }
 
 // knownMetadataKeys are the keys validateMetadata gives special handling to.
@@ -324,6 +327,7 @@ var localOnlyMetadata = map[string]bool{
 var knownMetadataKeys = map[string]bool{
 	"name": true, "lang": true, "proxy": true,
 	"clientCertificate": true, "clientCertificateKey": true, "caCertificate": true,
+	"repeat": true, "repeat-delay": true,
 }
 
 // parsePrelude parses the file segment before the first "###": "@key = value"
@@ -393,6 +397,13 @@ func validateBlock(lines []string, globalVars, globalMetadata map[string]string)
 						Element:  "metadata:name",
 						Severity: SeverityError,
 						Message:  fmt.Sprintf("duplicated @name metadata: `%s` / `%s`", req.Name, value),
+					})
+				}
+				if _, dup := localMetadata[key]; dup && (key == "repeat" || key == "repeat-delay") {
+					issues = append(issues, Issue{
+						Element:  "metadata:" + key,
+						Severity: SeverityError,
+						Message:  fmt.Sprintf("only one @%s per request", key),
 					})
 				}
 				if key == "name" {
@@ -511,6 +522,8 @@ func validateBlock(lines []string, globalVars, globalMetadata map[string]string)
 		issues = append(issues, headerIssues...)
 	}
 
+	issues = append(issues, applyRepeat(&req, localMetadata, localVars)...)
+
 	rawProxy := localMetadata["proxy"]
 	if rawProxy == "" {
 		rawProxy = globalMetadata["proxy"]
@@ -539,6 +552,11 @@ func validateBlock(lines []string, globalVars, globalMetadata map[string]string)
 	req.RawBody = trimBody(bodyLines)
 
 	vars := mergeVars(globalVars, localVars)
+	if req.Repeat != nil {
+		// Iteration variables win over everything (see Request.Repeat);
+		// the first iteration stands in for all of them here.
+		vars = mergeVars(vars, req.Repeat.IterationVars(1))
+	}
 	resolved, resolveIssues := resolve(req, vars, false)
 	issues = append(issues, resolveIssues...)
 
@@ -750,6 +768,12 @@ func validateMetadata(key, value string) []Issue {
 			}}
 		}
 		return nil
+	case "repeat":
+		_, issues := parseRepeat(value)
+		return issues
+	case "repeat-delay":
+		_, issues := parseRepeatDelay(value)
+		return issues
 	case "proxy":
 		if value == "" {
 			return []Issue{{Element: "metadata:proxy", Severity: SeverityError, Message: "@proxy requires a value"}}

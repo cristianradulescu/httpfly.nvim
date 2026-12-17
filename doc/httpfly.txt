@@ -280,8 +280,24 @@ Metadata is a `# @key value` comment line:
     clientCertificate      PEM client certificate (mutual TLS)
     clientCertificateKey   its PEM private key, if in a separate file
     caCertificate          extra PEM CA certificate to trust
+    repeat N               send the request N times, |httpfly-repeat|
+    repeat name = a, b     send it once per value of {{name}}
+    repeat-delay D         wait D (e.g. `500ms`) between repeats
     download [name]        save the body to disk, |httpfly-download|
     lang                   script language; only `lua` is supported
+
+                                                            *httpfly-repeat*
+`# @repeat` sends one request several times in one send, each iteration
+shown as its own result (`GetUser [2/3] user_id=102`): >http
+    ### GetUser
+    # @repeat user_id = 101, 102, 103
+    # @repeat-delay 500ms
+    GET {{host}}/users?id={{user_id}} HTTP/1.1
+<
+`# @repeat N` sends it N times. Every iteration has `{{repeat_index}}`
+(from 1) and `{{repeat_count}}`; scripts see `client.iteration`. Values
+are split on `,`, with no quoting. One `@repeat` per request, and not
+with `@download`.
 
                                                    *httpfly-format-variables*
 `{{name}}` in the URL, a header value or the body is replaced with a
@@ -289,7 +305,7 @@ variable's value. `@key = value` before the first `###` declares a
 variable for the whole file; inside a request it's local to that request.
 
 Precedence, highest to lowest:
-    local variable > persisted `client.global` (|httpfly-scripting|) >
+    `@repeat` iteration variable > local variable > persisted `client.global` (|httpfly-scripting|) >
     selected environment (|httpfly-environments|) > file-level variable
 
 A request that still has an undefined `{{name}}` when it's about to be
@@ -350,6 +366,8 @@ arrives (`> {% ... %}`, placed after the body): >http
 <
     client.global:get(name)         a persisted variable, or nil
     client.global:set(name, value)  persist a variable (a string)
+    client.iteration                `{index, count, vars}` with `@repeat`,
+                                    else nil
     response.status                 status code (post-request only)
     response.headers                name -> list of values; names in
                                     canonical form, e.g. "Content-Type"

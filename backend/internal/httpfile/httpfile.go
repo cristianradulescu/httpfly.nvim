@@ -1,6 +1,11 @@
 // Package httpfile defines the domain types produced by parsing an .http file.
 package httpfile
 
+import (
+	"strconv"
+	"time"
+)
+
 // File is a sequence of requests parsed from a single .http file.
 type File struct {
 	Variables map[string]string
@@ -34,6 +39,11 @@ type Request struct {
 	// PostScript is the source of a "> {% ... %}" block, run just after
 	// this request's response is received, or "" if there is none.
 	PostScript string
+
+	// Repeat is set by "# @repeat": the request is sent once per
+	// iteration, each with its own extra variables (see Repeat). nil for
+	// an ordinary request, sent once.
+	Repeat *Repeat
 
 	// Variables holds this request's own local "@key = value" declarations
 	// (not merged with any other scope), so a caller can recompute the
@@ -77,4 +87,36 @@ func (c Certificates) IsZero() bool {
 type Header struct {
 	Name  string
 	Value string
+}
+
+// Repeat describes a request's "# @repeat" iterations: either a list of
+// values for one variable ("# @repeat user_id = 101, 102, 103", Var and
+// Values set, Count == len(Values)) or a bare count ("# @repeat 5", Var
+// empty, Values nil).
+type Repeat struct {
+	Var    string
+	Values []string
+	Count  int
+	// Delay is "# @repeat-delay": how long to wait between two
+	// iterations (not before the first). Zero for none.
+	Delay time.Duration
+}
+
+// Repeat's built-in variables, available to every iteration.
+const (
+	RepeatIndexVar = "repeat_index"
+	RepeatCountVar = "repeat_count"
+)
+
+// IterationVars returns the variables iteration i (1-based) adds:
+// repeat_index, repeat_count, and Var's value for a list.
+func (r *Repeat) IterationVars(i int) map[string]string {
+	vars := map[string]string{
+		RepeatIndexVar: strconv.Itoa(i),
+		RepeatCountVar: strconv.Itoa(r.Count),
+	}
+	if r.Var != "" {
+		vars[r.Var] = r.Values[i-1]
+	}
+	return vars
 }

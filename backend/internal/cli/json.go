@@ -12,14 +12,22 @@ import (
 // sent, the response as received, and either is present -- a transport
 // failure (DNS, connection refused, ...) has no response, just Error.
 type jsonResult struct {
-	Name        string        `json:"name"`
-	Request     jsonRequest   `json:"request"`
-	Response    *jsonResponse `json:"response,omitempty"`
-	FinalURL    string        `json:"final_url,omitempty"`
-	Error       string        `json:"error,omitempty"`
-	ScriptError string        `json:"script_error,omitempty"`
-	DurationMs  int64         `json:"duration_ms"`
-	Trace       []string      `json:"trace,omitempty"`
+	Name        string         `json:"name"`
+	Request     jsonRequest    `json:"request"`
+	Response    *jsonResponse  `json:"response,omitempty"`
+	FinalURL    string         `json:"final_url,omitempty"`
+	Error       string         `json:"error,omitempty"`
+	ScriptError string         `json:"script_error,omitempty"`
+	DurationMs  int64          `json:"duration_ms"`
+	Trace       []string       `json:"trace,omitempty"`
+	Iteration   *jsonIteration `json:"iteration,omitempty"`
+}
+
+// jsonIteration is which "# @repeat" iteration a result is.
+type jsonIteration struct {
+	Index int               `json:"index"`
+	Count int               `json:"count"`
+	Vars  map[string]string `json:"vars,omitempty"`
 }
 
 type jsonRequest struct {
@@ -66,6 +74,9 @@ func toJSONResult(o requestOutcome, verbose bool) jsonResult {
 	}
 	if verbose {
 		out.Trace = r.Trace
+	}
+	if o.Iteration != nil {
+		out.Iteration = &jsonIteration{Index: o.Iteration.Index, Count: o.Iteration.Count, Vars: o.Iteration.Vars}
 	}
 
 	if r.Err != nil {

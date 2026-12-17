@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `# @repeat`: send one request several times in one send, as
+  `# @repeat N` or once per value with `# @repeat name = a, b, c`. Each
+  iteration is its own result, titled with its iteration
+  (`GetUser [2/3] user_id=102`), and has `{{repeat_index}}` and
+  `{{repeat_count}}`; scripts see it as `client.iteration`.
+  `# @repeat-delay 500ms` waits between iterations. `convert to-curl`
+  prints one command per iteration, and `-json` results carry an
+  `iteration` field.
+- A `repeat` snippet.
+
 ## [0.5.1] - 2026-12-16
 
 ### Added

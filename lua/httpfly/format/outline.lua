@@ -241,7 +241,7 @@ local function summary(b, decoded, env_name, time)
       url = url,
       ms = string.format("%dms", req.duration_ms or 0),
       size = "",
-      name = shared.one_line(req.name or ""),
+      name = shared.request_title(req),
       script = req.script_error ~= nil,
     }
     if resp then
@@ -280,7 +280,7 @@ end
 
 local function request_block(b, req)
   local rreq, resp = req.request or {}, req.response
-  local title = shared.one_line(req.name or "")
+  local title = shared.request_title(req)
   local outcome = outcome_segs(req)
   local used = dw("━━ " .. title .. "  ") + dw(outcome[1][1] .. outcome[2][1])
   local anchor = b:segs({

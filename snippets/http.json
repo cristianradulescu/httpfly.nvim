@@ -27,5 +27,10 @@
       "$0"
     ],
     "description": "Pre-request script: set a client.global variable for {{name}} placeholders"
+  },
+  "httpfly repeat: once per value": {
+    "prefix": "repeat",
+    "body": ["# @repeat ${1:name} = ${2:a}, ${3:b}, ${4:c}", "$0"],
+    "description": "Send the request once per value of {{name}}"
   }
 }

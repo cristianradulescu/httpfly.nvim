@@ -1,0 +1,33 @@
+# Sending one request several times in one send with "# @repeat": once
+# per value of a variable, or a fixed number of times. Each iteration is
+# its own result, titled with its iteration (e.g. "GetUser [2/3] id=102").
+#
+# Run `make httpbin-up` first.
+
+### GetUser
+# One iteration per value; {{id}} is that value.
+# @repeat id = 101, 102, 103
+GET http://localhost:8080/anything/users/{{id}} HTTP/1.1
+Accept: application/json
+
+### Poll
+# Five identical sends, half a second apart. {{repeat_index}} and
+# {{repeat_count}} are set for every iteration.
+# @repeat 5
+# @repeat-delay 500ms
+GET http://localhost:8080/get?attempt={{repeat_index}}&of={{repeat_count}} HTTP/1.1
+
+### CollectIds
+# Scripts see the iteration as client.iteration, and a client.global
+# value set in one iteration is used by the next: this one builds up a
+# list of every id sent so far.
+# @repeat id = a, b, c
+< {%
+  if client.iteration.index == 1 then
+    client.global:set("seen_ids", "")
+  end
+  local seen = client.global:get("seen_ids")
+  local id = client.iteration.vars.id
+  client.global:set("seen_ids", seen == "" and id or seen .. "-" .. id)
+%}
+GET http://localhost:8080/get?seen={{seen_ids}} HTTP/1.1

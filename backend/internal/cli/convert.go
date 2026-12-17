@@ -137,6 +137,24 @@ func convertToCurlCommand(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	fmt.Fprint(stdout, curl.ToCurl(block.Request))
+	req := block.Request
+	if req.Repeat == nil {
+		fmt.Fprint(stdout, curl.ToCurl(req))
+		return nil
+	}
+	// One command per "# @repeat" iteration, re-resolved with that
+	// iteration's variables on top (the same precedence as "run").
+	for i := 1; i <= req.Repeat.Count; i++ {
+		vars := mergeVars(mergeVars(result.Variables, req.Variables), req.Repeat.IterationVars(i))
+		resolved, issues := parser.Resolve(req, vars)
+		if err := issuesAsFatal(issues, "convert to-curl"); err != nil {
+			return err
+		}
+		if i > 1 {
+			fmt.Fprintln(stdout)
+		}
+		fmt.Fprintf(stdout, "# %s%s\n", req.Name, iterationLabel(iterations(req)[i-1]))
+		fmt.Fprint(stdout, curl.ToCurl(resolved))
+	}
 	return nil
 }

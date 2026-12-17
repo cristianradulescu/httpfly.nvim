@@ -203,7 +203,9 @@ Request flow, end to end:
    - **Per-request JSON shape** (see `doc/backend.md#-json`): each array
      element is `{name, request:{method,url,proto,headers,body},
      response:{status_code,headers,body,download_path?,tls?}, final_url?,
-     script_error?, error?, duration_ms, trace?}` (`trace`, a list of
+     script_error?, error?, duration_ms, trace?, iteration?}`
+     (`iteration`, `{index, count, vars?}`, one element per `# @repeat`
+     iteration, titled by `shared.request_title()`; `trace`, a list of
      strings, only with `-v`, i.e. the `verbose` option; rendered as a
      "▸ Trace" section). A request that failed to send
      has `error` instead of `response`, rendered as an "▸ Error" section.

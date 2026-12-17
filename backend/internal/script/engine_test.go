@@ -15,7 +15,7 @@ func TestRunPreScriptSetsAndGetsGlobal(t *testing.T) {
 	dir := t.TempDir()
 	global := NewGlobalState(dir, "", nil)
 
-	err := RunPreScript(`client.global:set("token", "abc123")`, global)
+	err := RunPreScript(`client.global:set("token", "abc123")`, global, nil)
 	if err != nil {
 		t.Fatalf("RunPreScript: %v", err)
 	}
@@ -27,7 +27,7 @@ func TestRunPreScriptSetsAndGetsGlobal(t *testing.T) {
 	err = RunPreScript(`
 		local t = client.global:get("token")
 		if t ~= "abc123" then error("expected abc123, got " .. t) end
-	`, global)
+	`, global, nil)
 	if err != nil {
 		t.Fatalf("RunPreScript (read-back): %v", err)
 	}
@@ -37,7 +37,7 @@ func TestGlobalSetPersistsToDisk(t *testing.T) {
 	dir := t.TempDir()
 	global := NewGlobalState(dir, "myenv", nil)
 
-	if err := RunPreScript(`client.global:set("x", "1")`, global); err != nil {
+	if err := RunPreScript(`client.global:set("x", "1")`, global, nil); err != nil {
 		t.Fatalf("RunPreScript: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".httpfly", "state.json")); err != nil {
@@ -60,7 +60,7 @@ func TestRunPostScriptReadsResponse(t *testing.T) {
 		local json = require("json")
 		local data = json.decode(response.body)
 		client.global:set("request_id", data.uuid)
-	`, result, global)
+	`, result, global, nil)
 	if err != nil {
 		t.Fatalf("RunPostScript: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestRunPostScriptReadsResponseHeaders(t *testing.T) {
 	err := RunPostScript(`
 		local id = response.headers["X-Request-Id"][1]
 		client.global:set("seen_id", id)
-	`, result, global)
+	`, result, global, nil)
 	if err != nil {
 		t.Fatalf("RunPostScript: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestScriptCanReadAFile(t *testing.T) {
 		local ioutil = require("ioutil")
 		local content = ioutil.read_file("`+fileToRead+`")
 		client.global:set("secret", content)
-	`, global)
+	`, global, nil)
 	if err != nil {
 		t.Fatalf("RunPreScript: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestScriptCanExecAndCaptureOutput(t *testing.T) {
 		local cmd = require("cmd")
 		local result = cmd.exec("echo -n hello-from-exec")
 		client.global:set("out", result.stdout)
-	`, global)
+	`, global, nil)
 	if err != nil {
 		t.Fatalf("RunPreScript: %v", err)
 	}
@@ -130,14 +130,14 @@ func TestScriptCanExecAndCaptureOutput(t *testing.T) {
 
 func TestRunPreScriptSyntaxErrorReturnsError(t *testing.T) {
 	global := NewGlobalState(t.TempDir(), "", nil)
-	if err := RunPreScript(`this is not valid lua (((`, global); err == nil {
+	if err := RunPreScript(`this is not valid lua (((`, global, nil); err == nil {
 		t.Fatal("expected an error for invalid lua")
 	}
 }
 
 func TestRunPreScriptRuntimeErrorReturnsError(t *testing.T) {
 	global := NewGlobalState(t.TempDir(), "", nil)
-	if err := RunPreScript(`error("boom")`, global); err == nil {
+	if err := RunPreScript(`error("boom")`, global, nil); err == nil {
 		t.Fatal("expected an error from a script that calls error()")
 	}
 }
@@ -149,7 +149,7 @@ func TestPrintGoesToPrintOutputNotStdout(t *testing.T) {
 	t.Cleanup(func() { PrintOutput = orig })
 
 	global := NewGlobalState(t.TempDir(), "", nil)
-	if err := RunPreScript(`print("debug", 42, nil)`, global); err != nil {
+	if err := RunPreScript(`print("debug", 42, nil)`, global, nil); err != nil {
 		t.Fatalf("RunPreScript: %v", err)
 	}
 	if got, want := buf.String(), "debug\t42\tnil\n"; got != want {
@@ -159,7 +159,7 @@ func TestPrintGoesToPrintOutputNotStdout(t *testing.T) {
 
 func TestPreScriptErrorIsPrefixedOnce(t *testing.T) {
 	global := NewGlobalState(t.TempDir(), "", nil)
-	err := RunPreScript(`error("boom")`, global)
+	err := RunPreScript(`error("boom")`, global, nil)
 	if err == nil {
 		t.Fatal("RunPreScript: want error")
 	}
@@ -175,11 +175,28 @@ func TestGlobalGetReturnsNilForUnsetVariable(t *testing.T) {
 		assert(client.global:get("empty") == "", "an explicitly empty value must stay a string")
 		local v = client.global:get("never_set") or "fallback"
 		client.global:set("resolved", v)
-	`, global)
+	`, global, nil)
 	if err != nil {
 		t.Fatalf("RunPreScript: %v", err)
 	}
 	if got := global.Vars()["resolved"]; got != "fallback" {
 		t.Errorf("resolved = %q, want %q", got, "fallback")
+	}
+}
+
+func TestClientIteration(t *testing.T) {
+	global := NewGlobalState(t.TempDir(), "", nil)
+	iter := &Iteration{Index: 2, Count: 3, Vars: map[string]string{"id": "b"}}
+	err := RunPreScript(`
+		client.global:set("got", client.iteration.index .. "/" .. client.iteration.count .. " " .. client.iteration.vars.id)
+	`, global, iter)
+	if err != nil {
+		t.Fatalf("RunPreScript: %v", err)
+	}
+	if got := global.Vars()["got"]; got != "2/3 b" {
+		t.Errorf("got %q", got)
+	}
+	if err := RunPreScript(`assert(client.iteration == nil)`, global, nil); err != nil {
+		t.Errorf("client.iteration without @repeat: %v", err)
 	}
 }

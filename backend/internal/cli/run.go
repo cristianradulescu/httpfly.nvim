@@ -26,6 +26,9 @@ type requestOutcome struct {
 	Result       client.Result
 	ScriptErr    error
 	DownloadPath string // non-empty if -download saved the body to this path instead of printing it
+	// Iteration is which "# @repeat" iteration this was; nil for a
+	// request without "@repeat".
+	Iteration *script.Iteration
 }
 
 func runCommand(args []string, stdout, stderr io.Writer) error {
@@ -97,41 +100,50 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 	if *download != "" && len(requests) != 1 {
 		return fmt.Errorf("run: -download requires selecting exactly one request (file has %d; use -name to pick one)", len(requests))
 	}
+	if *download != "" && requests[0].Repeat != nil {
+		return fmt.Errorf("run: -download can't be used with a request that has @repeat (every iteration would overwrite the same file)")
+	}
 
 	global := script.NewGlobalState(dir, *envName, persisted)
 
 	c := client.New()
 	c.HTTP.Timeout = *timeout
-	var failed int
+	var failed, sent int
 	var outcomes []requestOutcome
 	for _, req := range requests {
-		outcome := sendWithScripts(c, req, file.Variables, global)
-		if *download != "" && outcome.Result.Err == nil {
-			if err := os.WriteFile(*download, outcome.Result.Body, 0o644); err != nil {
-				// The request was sent (and its post-request script ran), so
-				// this is reported as that request's failure through the
-				// normal output path -- returning here instead would leave
-				// -json with no output at all.
-				outcome.Result.Err = fmt.Errorf("-download: could not save the response body (%s): %w", outcome.Result.Status, err)
-			} else {
-				outcome.DownloadPath = *download
+		for _, iter := range iterations(req) {
+			if iter != nil && iter.Index > 1 && req.Repeat.Delay > 0 {
+				time.Sleep(req.Repeat.Delay)
 			}
-		}
-		switch {
-		case *jsonOutput:
-			outcomes = append(outcomes, outcome)
-		case silent:
-			if outcome.Result.Err == nil {
-				stdout.Write(outcome.Result.Body)
+			sent++
+			outcome := sendWithScripts(c, req, file.Variables, global, iter)
+			if *download != "" && outcome.Result.Err == nil {
+				if err := os.WriteFile(*download, outcome.Result.Body, 0o644); err != nil {
+					// The request was sent (and its post-request script ran), so
+					// this is reported as that request's failure through the
+					// normal output path -- returning here instead would leave
+					// -json with no output at all.
+					outcome.Result.Err = fmt.Errorf("-download: could not save the response body (%s): %w", outcome.Result.Status, err)
+				} else {
+					outcome.DownloadPath = *download
+				}
 			}
-		default:
-			printResult(stdout, outcome.Result, verbose, outcome.DownloadPath)
-			if outcome.ScriptErr != nil {
-				fmt.Fprintf(stdout, "%v\n\n", outcome.ScriptErr)
+			switch {
+			case *jsonOutput:
+				outcomes = append(outcomes, outcome)
+			case silent:
+				if outcome.Result.Err == nil {
+					stdout.Write(outcome.Result.Body)
+				}
+			default:
+				printResult(stdout, outcome.Result, verbose, outcome.DownloadPath, outcome.Iteration)
+				if outcome.ScriptErr != nil {
+					fmt.Fprintf(stdout, "%v\n\n", outcome.ScriptErr)
+				}
 			}
-		}
-		if outcome.Result.Err != nil || outcome.ScriptErr != nil {
-			failed++
+			if outcome.Result.Err != nil || outcome.ScriptErr != nil {
+				failed++
+			}
 		}
 	}
 
@@ -150,7 +162,7 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 			// signals failure.
 			return ErrSilent
 		}
-		return fmt.Errorf("run: %d of %d request(s) failed", failed, len(requests))
+		return fmt.Errorf("run: %d of %d request(s) failed", failed, sent)
 	}
 	return nil
 }
@@ -166,26 +178,61 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 // already produced is what makes a value set by one request's post-request
 // script available to a later request, whether that's a later block in the
 // same "httpfly run" or a request in a separate, later invocation.
-func sendWithScripts(c *client.Client, req httpfile.Request, baseVars map[string]string, global *script.GlobalState) requestOutcome {
+func sendWithScripts(c *client.Client, req httpfile.Request, baseVars map[string]string, global *script.GlobalState, iter *script.Iteration) requestOutcome {
 	if req.PreScript != "" {
-		if err := script.RunPreScript(req.PreScript, global); err != nil {
-			return requestOutcome{Result: client.Result{Request: req, Err: err}}
+		if err := script.RunPreScript(req.PreScript, global, iter); err != nil {
+			return requestOutcome{Result: client.Result{Request: req, Err: err}, Iteration: iter}
 		}
 	}
 
 	vars := mergeVars(mergeVars(baseVars, global.Vars()), req.Variables)
+	if iter != nil {
+		// An iteration's variables win over everything, a request's own
+		// local ones included (validate warns about such a clash).
+		vars = mergeVars(vars, req.Repeat.IterationVars(iter.Index))
+	}
 	resolved, resolveIssues := parser.Resolve(req, vars)
 	if err := issuesAsFatal(resolveIssues, "cannot send"); err != nil {
-		return requestOutcome{Result: client.Result{Request: resolved, Err: err}}
+		return requestOutcome{Result: client.Result{Request: resolved, Err: err}, Iteration: iter}
 	}
 
 	result := c.Send(context.Background(), resolved)
 
 	var scriptErr error
 	if result.Err == nil && req.PostScript != "" {
-		scriptErr = script.RunPostScript(req.PostScript, result, global)
+		scriptErr = script.RunPostScript(req.PostScript, result, global, iter)
 	}
-	return requestOutcome{Result: result, ScriptErr: scriptErr}
+	return requestOutcome{Result: result, ScriptErr: scriptErr, Iteration: iter}
+}
+
+// iterations returns one entry per send of req: a single nil for a
+// request without "# @repeat", else its iterations in order.
+func iterations(req httpfile.Request) []*script.Iteration {
+	if req.Repeat == nil {
+		return []*script.Iteration{nil}
+	}
+	out := make([]*script.Iteration, req.Repeat.Count)
+	for i := range out {
+		it := &script.Iteration{Index: i + 1, Count: req.Repeat.Count}
+		if req.Repeat.Var != "" {
+			it.Vars = map[string]string{req.Repeat.Var: req.Repeat.Values[i]}
+		}
+		out[i] = it
+	}
+	return out
+}
+
+// iterationLabel is how an iteration is shown after a request's name:
+// " [2/3] user_id=102", or "" for a request without "@repeat".
+func iterationLabel(iter *script.Iteration) string {
+	if iter == nil {
+		return ""
+	}
+	label := fmt.Sprintf(" [%d/%d]", iter.Index, iter.Count)
+	for k, v := range iter.Vars {
+		label += fmt.Sprintf(" %s=%s", k, v)
+	}
+	return label
 }
 
 // issuesAsFatal turns resolution issues into one error, prefixed by verb,
@@ -210,11 +257,12 @@ func issuesAsFatal(issues []parser.Issue, verb string) error {
 	return fmt.Errorf("%s: %s", verb, strings.Join(msgs, "; "))
 }
 
-func printResult(w io.Writer, r client.Result, verbose bool, downloadPath string) {
+func printResult(w io.Writer, r client.Result, verbose bool, downloadPath string, iter *script.Iteration) {
 	label := r.Request.Name
 	if label == "" {
 		label = r.Request.Method + " " + r.Request.URL
 	}
+	label += iterationLabel(iter)
 	fmt.Fprintf(w, "=== %s ===\n", label)
 	fmt.Fprintf(w, "%s %s %s\n", r.Request.Method, r.Request.URL, r.Request.Proto)
 	for _, h := range r.Request.Headers {

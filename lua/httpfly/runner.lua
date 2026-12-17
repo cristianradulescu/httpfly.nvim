@@ -334,7 +334,9 @@ end
 -- present -- this plugin's own way of marking a request's response for
 -- saving, since httpfly itself has no per-request annotation for that (its
 -- "-download" is a plain "run" flag, not something a request declares --
--- see resolve_download_path() below). Blocks are returned in file order.
+-- see resolve_download_path() below), and whether it has "# @repeat" (only
+-- to refuse combining it with "@download"). Blocks are returned in file
+-- order.
 local function parse_blocks(bufnr)
   local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
 
@@ -353,7 +355,7 @@ local function parse_blocks(bufnr)
     local start_line = boundaries[idx].line + 1
     local end_line = boundaries[idx + 1].line - 1
 
-    local name, url, download = boundaries[idx].name, nil, nil
+    local name, url, download, repeats = boundaries[idx].name, nil, nil, false
     for i = start_line, end_line do
       local l = lines[i]
       if l then
@@ -377,6 +379,9 @@ local function parse_blocks(bufnr)
             url = u
           end
         end
+        if l:match("^%s*#%s*@repeat%s") or l:match("^%s*#%s*@repeat$") then
+          repeats = true
+        end
         if download == nil then
           if l:match("^%s*#%s*@download%s*$") then
             download = true
@@ -390,7 +395,14 @@ local function parse_blocks(bufnr)
       end
     end
 
-    table.insert(blocks, { start_line = start_line, end_line = end_line, name = name, url = url, download = download })
+    table.insert(blocks, {
+      start_line = start_line,
+      end_line = end_line,
+      name = name,
+      url = url,
+      download = download,
+      repeats = repeats,
+    })
   end
 
   return blocks
@@ -439,6 +451,22 @@ local function resolve_download_path(block, cwd)
   return dir .. "/" .. filename
 end
 
+-- "# @download" saves to one file, which every "# @repeat" iteration
+-- would overwrite; the backend refuses the combination too, but this says
+-- so before anything is sent
+local function refuse_download_with_repeat(blocks)
+  for _, b in ipairs(blocks) do
+    if b.download and b.repeats then
+      vim.notify(
+        string.format("httpfly: %s: @download can't be combined with @repeat", b.name or "request"),
+        vim.log.levels.WARN
+      )
+      return true
+    end
+  end
+  return false
+end
+
 -- one send at a time (see `active` above)
 local function refuse_if_running()
   if not active then
@@ -462,6 +490,9 @@ function M.send_current()
     vim.notify("httpfly: no request (@name) found under cursor", vim.log.levels.WARN)
     return
   end
+  if refuse_download_with_repeat({ block }) then
+    return
+  end
   local cwd = env.resolve_cwd(0)
   local download_path = resolve_download_path(block, cwd)
   run(build_cmd(file, block.name, download_path), cwd)
@@ -477,6 +508,9 @@ function M.send_all()
   end
   local cwd = env.resolve_cwd(0)
   local blocks = parse_blocks(0)
+  if refuse_download_with_repeat(blocks) then
+    return
+  end
 
   local has_download = false
   for _, b in ipairs(blocks) do

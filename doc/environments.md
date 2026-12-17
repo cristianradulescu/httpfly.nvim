@@ -106,10 +106,11 @@ the available environments.
 Environment values sit in the middle of the variable precedence, highest
 to lowest:
 
-1. A request's own local `@key = value`
-2. Persisted `client.global` values set by [scripts](scripting.md)
-3. The selected environment (merged as described above)
-4. The `.http` file's global (prelude) `@key = value`
+1. The [`@repeat`](http-file-format.md#repeat) iteration's variables
+2. A request's own local `@key = value`
+3. Persisted `client.global` values set by [scripts](scripting.md)
+4. The selected environment (merged as described above)
+5. The `.http` file's global (prelude) `@key = value`
 
 An environment value can reference other variables (`"api": "{{host}}/api"`);
 see [Variables referencing variables](http-file-format.md#variables-referencing-variables).

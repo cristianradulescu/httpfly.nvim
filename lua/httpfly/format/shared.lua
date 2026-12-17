@@ -34,6 +34,27 @@ function M.one_line(value)
   return text
 end
 
+-- a result's title: its name, plus which "# @repeat" iteration it is, if
+-- any ("GetUser [2/3] user_id=102"), on one line
+function M.request_title(req, fallback)
+  local title = req.name
+  if title == nil or title == "" then
+    title = fallback or ""
+  end
+  local it = req.iteration
+  if type(it) == "table" then
+    title = string.format("%s [%s/%s]", title, tostring(it.index or "?"), tostring(it.count or "?"))
+    if type(it.vars) == "table" then
+      local keys = vim.tbl_keys(it.vars)
+      table.sort(keys)
+      for _, k in ipairs(keys) do
+        title = title .. " " .. k .. "=" .. tostring(it.vars[k])
+      end
+    end
+  end
+  return M.one_line(title)
+end
+
 -- truncates long values (a JWT in an Authorization header would otherwise
 -- stretch the headers table far past the window width) to
 -- max_header_value_len characters, cutting on a character boundary so a
